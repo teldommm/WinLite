@@ -10,9 +10,8 @@ import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.view.MotionEvent;
-
-import androidx.core.graphics.ColorUtils;
 
 import com.winlator.cmod.core.CubicBezierInterpolator;
 import com.winlator.cmod.math.Mathf;
@@ -668,12 +667,17 @@ public class ControlElement {
         return (color & 0x00ffffff) | ((scaledAlpha & 0xff) << 24);
     }
 
-    private static final int DARK_SURFACE = 0xff0c131a;
-    private static final int SURFACE_ALPHA = 144;
-    private static final int OUTLINE_ALPHA = 128;
-    private static final int PRESSED_SURFACE_ALPHA = 118;
-    private static final int PRESSED_OUTLINE_ALPHA = 225;
+    private static final int DARK_SURFACE = 0xff393b3d;
+    private static final int PRESSED_SURFACE = 0xffc6c9cc;
+    private static final int SOFT_OUTLINE = 0xffb8b5b0;
+    private static final int SURFACE_ALPHA = 49;
+    private static final int OUTLINE_ALPHA = 48;
+    private static final int PRESSED_SURFACE_ALPHA = 74;
+    private static final int PRESSED_OUTLINE_ALPHA = 78;
+    private static final int STICK_THUMB_ALPHA = 88;
+    private static final int STICK_THUMB_OUTLINE_ALPHA = 68;
     private static final float STICK_THUMB_RADIUS_RATIO = 0.54f;
+    private static final Typeface LABEL_TYPEFACE = Typeface.create("sans-serif", Typeface.BOLD);
 
     private int getThemeColor() {
         if (customColor != 0) return customColor;
@@ -712,60 +716,76 @@ public class ControlElement {
 
     private void drawCenteredText(Canvas canvas, String text, float cx, float cy, float maxWidth, float maxSize, int color) {
         Paint paint = inputControlsView.getPaint();
-        int alpha = (color >>> 24) & 0xff;
-        setupPaint(paint, Paint.Style.FILL, withAlpha(color, alpha), 0);
+        setupPaint(paint, Paint.Style.FILL, withAlpha(color, color >>> 24), 0);
+        Typeface previousTypeface = paint.getTypeface();
+        paint.setTypeface(LABEL_TYPEFACE);
         paint.setTextSize(Math.min(getTextSizeForWidth(paint, text, maxWidth), maxSize));
         canvas.drawText(text, cx, cy - ((paint.descent() + paint.ascent()) * 0.5f), paint);
+        paint.setTypeface(previousTypeface);
     }
 
     private float getOutlineWidth() {
         return Math.max(1f, inputControlsView.getSnappingSize() * 0.10f);
     }
 
-    private int getPressedContentColor(int accent) {
-        return ColorUtils.calculateLuminance(accent) >= 0.5 ? DARK_SURFACE : 0xffffffff;
-    }
-
     private void drawSurfaceRoundRect(Canvas canvas, float left, float top, float right, float bottom,
-                                      float radius, int accent, boolean active) {
+                                      float radius, boolean active) {
         Paint paint = inputControlsView.getPaint();
         setupPaint(paint, Paint.Style.FILL,
-                withAlpha(active ? accent : DARK_SURFACE, active ? PRESSED_SURFACE_ALPHA : SURFACE_ALPHA), 0);
+                withAlpha(active ? PRESSED_SURFACE : DARK_SURFACE, active ? PRESSED_SURFACE_ALPHA : SURFACE_ALPHA), 0);
         canvas.drawRoundRect(left, top, right, bottom, radius, radius, paint);
         setupPaint(paint, Paint.Style.STROKE,
-                withAlpha(accent, active ? PRESSED_OUTLINE_ALPHA : OUTLINE_ALPHA), getOutlineWidth());
+                withAlpha(SOFT_OUTLINE, active ? PRESSED_OUTLINE_ALPHA : OUTLINE_ALPHA), getOutlineWidth());
         canvas.drawRoundRect(left, top, right, bottom, radius, radius, paint);
     }
 
-    private void drawSurfaceCircle(Canvas canvas, float cx, float cy, float radius, int accent, boolean active) {
+    private void drawSurfaceCircle(Canvas canvas, float cx, float cy, float radius, boolean active) {
         Paint paint = inputControlsView.getPaint();
         setupPaint(paint, Paint.Style.FILL,
-                withAlpha(active ? accent : DARK_SURFACE, active ? PRESSED_SURFACE_ALPHA : SURFACE_ALPHA), 0);
+                withAlpha(active ? PRESSED_SURFACE : DARK_SURFACE, active ? PRESSED_SURFACE_ALPHA : SURFACE_ALPHA), 0);
         canvas.drawCircle(cx, cy, radius, paint);
         setupPaint(paint, Paint.Style.STROKE,
-                withAlpha(accent, active ? PRESSED_OUTLINE_ALPHA : OUTLINE_ALPHA), getOutlineWidth());
+                withAlpha(SOFT_OUTLINE, active ? PRESSED_OUTLINE_ALPHA : OUTLINE_ALPHA), getOutlineWidth());
         canvas.drawCircle(cx, cy, radius, paint);
     }
 
-    private void drawDPadPiece(Canvas canvas, float cx, float cy, float size, int direction, int accent, boolean active) {
+    private void drawTriangle(Canvas canvas, float cx, float cy, float size, int direction, int color) {
+        Paint paint = inputControlsView.getPaint();
+        Path path = inputControlsView.getPath();
+        path.reset();
+
+        if (direction == 0) {
+            path.moveTo(cx, cy - size);
+            path.lineTo(cx - size * 0.85f, cy + size * 0.65f);
+            path.lineTo(cx + size * 0.85f, cy + size * 0.65f);
+        }
+        else if (direction == 1) {
+            path.moveTo(cx + size, cy);
+            path.lineTo(cx - size * 0.65f, cy - size * 0.85f);
+            path.lineTo(cx - size * 0.65f, cy + size * 0.85f);
+        }
+        else if (direction == 2) {
+            path.moveTo(cx, cy + size);
+            path.lineTo(cx - size * 0.85f, cy - size * 0.65f);
+            path.lineTo(cx + size * 0.85f, cy - size * 0.65f);
+        }
+        else {
+            path.moveTo(cx - size, cy);
+            path.lineTo(cx + size * 0.65f, cy - size * 0.85f);
+            path.lineTo(cx + size * 0.65f, cy + size * 0.85f);
+        }
+        path.close();
+
+        setupPaint(paint, Paint.Style.FILL, color, 0);
+        canvas.drawPath(path, paint);
+    }
+
+    private void drawDPadPiece(Canvas canvas, float cx, float cy, float size, int direction,
+                               int color, boolean active) {
         float halfSize = size * 0.5f;
         drawSurfaceRoundRect(canvas, cx - halfSize, cy - halfSize, cx + halfSize, cy + halfSize,
-                size * 0.28f, accent, active);
-
-        float arrowHalfWidth = size * 0.15f;
-        Path path = inputControlsView.getPath();
-        path.rewind();
-        path.moveTo(cx - arrowHalfWidth, cy + arrowHalfWidth * 0.42f);
-        path.lineTo(cx, cy - arrowHalfWidth * 0.60f);
-        path.lineTo(cx + arrowHalfWidth, cy + arrowHalfWidth * 0.42f);
-
-        Paint paint = inputControlsView.getPaint();
-        int color = active ? getPressedContentColor(accent) : accent;
-        setupPaint(paint, Paint.Style.STROKE, withAlpha(color, active ? 250 : 220), Math.max(1f, size * 0.037f));
-        canvas.save();
-        canvas.rotate(direction * 90f, cx, cy);
-        canvas.drawPath(path, paint);
-        canvas.restore();
+                size * 0.28f, active);
+        drawTriangle(canvas, cx, cy, size * 0.22f, direction, withAlpha(color, color >>> 24));
     }
 
     private void drawMouseGlyph(Canvas canvas, float cx, float cy, float size, int color) {
@@ -793,33 +813,31 @@ public class ControlElement {
                 float w = boundingBox.width();
                 float h = boundingBox.height();
 
-                int contentColor = active ? getPressedContentColor(accent) : accent;
-
                 switch (shape) {
                     case CIRCLE: {
-                        drawSurfaceCircle(canvas, cx, cy, w * 0.5f, accent, active);
+                        drawSurfaceCircle(canvas, cx, cy, w * 0.5f, active);
                         break;
                     }
                     case RECT:
                     case SQUARE: {
                         float radius = snappingSize * 1.05f * scale;
                         drawSurfaceRoundRect(canvas, boundingBox.left, boundingBox.top,
-                                boundingBox.right, boundingBox.bottom, radius, accent, active);
+                                boundingBox.right, boundingBox.bottom, radius, active);
                         break;
                     }
                     case ROUND_RECT: {
                         float radius = h * 0.45f;
                         drawSurfaceRoundRect(canvas, boundingBox.left, boundingBox.top,
-                                boundingBox.right, boundingBox.bottom, radius, accent, active);
+                                boundingBox.right, boundingBox.bottom, radius, active);
                         break;
                     }
                 }
 
                 if (iconId > 0 || customIconPath != null) {
-                    drawIcon(canvas, cx, cy, w, h, iconId, contentColor);
+                    drawIcon(canvas, cx, cy, w, h, iconId, accent);
                 }
                 else {
-                    drawCenteredText(canvas, getDisplayText(), cx, cy, w * 0.55f, snappingSize * 2.1f * scale, contentColor);
+                    drawCenteredText(canvas, getDisplayText(), cx, cy, w * 0.55f, snappingSize * 2.1f * scale, accent);
                 }
                 break;
             }
@@ -850,7 +868,7 @@ public class ControlElement {
                 path.reset();
 
                 drawSurfaceRoundRect(canvas, boundingBox.left, boundingBox.top,
-                        boundingBox.right, boundingBox.bottom, radius, accent, active);
+                        boundingBox.right, boundingBox.bottom, radius, active);
 
                 canvas.save();
                 path.addRoundRect(boundingBox.left, boundingBox.top, boundingBox.right, boundingBox.bottom, radius, radius, Path.Direction.CW);
@@ -858,7 +876,6 @@ public class ControlElement {
 
                 boolean isPressingSegment = currentPointerId != -1 && !scroller.isScrolling();
                 Binding pressedBinding = scroller.getBinding();
-                int contentColor = active ? getPressedContentColor(accent) : accent;
 
                 if (orientation == 0) {
                     float startX = boundingBox.left - scrollOffset % elementSize;
@@ -868,10 +885,10 @@ public class ControlElement {
                         boolean segmentPressed = isPressingSegment && pressedBinding == getRangeBindingForIndex(range, index);
                         if (startX < boundingBox.right && startX + elementSize > boundingBox.left) {
                             if (segmentPressed) {
-                                setupPaint(paint, Paint.Style.FILL, withAlpha(accent, PRESSED_SURFACE_ALPHA), 0);
+                                setupPaint(paint, Paint.Style.FILL, withAlpha(PRESSED_SURFACE, PRESSED_SURFACE_ALPHA), 0);
                                 canvas.drawRect(startX, boundingBox.top, startX + elementSize, boundingBox.bottom, paint);
                             }
-                            drawCenteredText(canvas, text, startX + elementSize * 0.5f, y, elementSize - strokeWidth * 2, minTextSize, contentColor);
+                            drawCenteredText(canvas, text, startX + elementSize * 0.5f, y, elementSize - strokeWidth * 2, minTextSize, accent);
                         }
                         startX += elementSize;
                     }
@@ -883,10 +900,10 @@ public class ControlElement {
                         boolean segmentPressed = isPressingSegment && pressedBinding == getRangeBindingForIndex(range, i);
                         if (startY < boundingBox.bottom && startY + elementSize > boundingBox.top) {
                             if (segmentPressed) {
-                                setupPaint(paint, Paint.Style.FILL, withAlpha(accent, PRESSED_SURFACE_ALPHA), 0);
+                                setupPaint(paint, Paint.Style.FILL, withAlpha(PRESSED_SURFACE, PRESSED_SURFACE_ALPHA), 0);
                                 canvas.drawRect(boundingBox.left, startY, boundingBox.right, startY + elementSize, paint);
                             }
-                            drawCenteredText(canvas, text, x, startY + elementSize * 0.5f, boundingBox.width() - strokeWidth * 2, minTextSize, contentColor);
+                            drawCenteredText(canvas, text, x, startY + elementSize * 0.5f, boundingBox.width() - strokeWidth * 2, minTextSize, accent);
                         }
                         startY += elementSize;
                     }
@@ -901,16 +918,16 @@ public class ControlElement {
                 float cy = stickCenterY(boundingBox);
                 float outer = boundingBox.height() * 0.5f;
                 float thumbRadius = outer * STICK_THUMB_RADIUS_RATIO;
-                drawSurfaceCircle(canvas, cx, cy, outer, accent, selected);
+                drawSurfaceCircle(canvas, cx, cy, outer, active);
 
                 // A held stick uses the current touch position. At rest the thumb follows the base.
                 boolean held = currentPointerId != -1 && currentPosition != null;
                 float thumbstickX = held ? currentPosition.x : cx;
                 float thumbstickY = held ? currentPosition.y : cy;
 
-                setupPaint(paint, Paint.Style.FILL, withAlpha(accent, 126), 0);
+                setupPaint(paint, Paint.Style.FILL, withAlpha(0xffffffff, STICK_THUMB_ALPHA), 0);
                 canvas.drawCircle(thumbstickX, thumbstickY, thumbRadius, paint);
-                setupPaint(paint, Paint.Style.STROKE, withAlpha(accent, 170), getOutlineWidth());
+                setupPaint(paint, Paint.Style.STROKE, withAlpha(0xffe2dcd2, STICK_THUMB_OUTLINE_ALPHA), getOutlineWidth());
                 canvas.drawCircle(thumbstickX, thumbstickY, thumbRadius, paint);
                 break;
             }
@@ -918,11 +935,10 @@ public class ControlElement {
             case TRACKPAD: {
                 float radius = boundingBox.height() * 0.18f;
                 drawSurfaceRoundRect(canvas, boundingBox.left, boundingBox.top,
-                        boundingBox.right, boundingBox.bottom, radius, accent, active);
-                int glyphColor = active ? getPressedContentColor(accent) : accent;
+                        boundingBox.right, boundingBox.bottom, radius, active);
                 drawMouseGlyph(canvas, boundingBox.centerX(), boundingBox.centerY(),
                         Math.min(boundingBox.width(), boundingBox.height()) * 0.45f,
-                        withAlpha(glyphColor, active ? 220 : 95));
+                        withAlpha(accent, 140));
                 break;
             }
         }
