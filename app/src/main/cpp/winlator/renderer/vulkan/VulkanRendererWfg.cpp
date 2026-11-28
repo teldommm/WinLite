@@ -843,17 +843,12 @@ VulkanRendererContext::WfgFrame VulkanRendererContext::wfgBeginFrame(
     const uint64_t ahead = wfgQueueEndNs > now + period ? (wfgQueueEndNs - now - period) / period : 0;
     wfgAheadSum += ahead;
     if (displayTiming_ && wfgPace.lastRealDisp && wfgPace.lastNs) {
-        // Paced: the queue is the display chain itself. Each image owns a refresh, so a game
-        // frame that comes early, or an image the display showed late (feedback), pushes the
-        // chain behind the schedule; the coarse queue model below cannot tell that from the
-        // designed lead and drops frames the schedule has room for. Target needs one extra
-        // refresh of tolerance because a fractional cadence interleaves longer and shorter
-        // batches. The shorter batch can start a slot late without growing the queue.
-        int64_t lag = (int64_t)wfgPace.lastRealDisp - (int64_t)wfgPace.lastNs;
-        if (wfgShowLagNs > 0) lag += wfgShowLagNs;
-        wfgLagSum += lag;
+        // Measure how much of the previous batch's schedule still lies ahead.
+        // Past display feedback adjusts pacing lead; it does not measure this queue.
+        const uint64_t lag = wfgPace.lastRealDisp > now ? wfgPace.lastRealDisp - now : 0;
+        wfgLagSum += (int64_t)lag;
         const uint64_t lagLimit = (doubleFrames ? period : 2 * period) + period / 2;
-        if (lag > (int64_t)lagLimit && planned > 0) {
+        if (lag > lagLimit && planned > 0) {
             planned--;
             wfgTrimmedFrames++;
             wfgTrimLag++;
