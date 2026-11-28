@@ -87,8 +87,11 @@ public class WinlatorHUD extends View {
     private static final long STATS_INTERVAL_MS = 1500L;
     private static final float DRAG_THRESH = 10f;
     private static final String AVG_EMPTY = "—";
-    private static final int GRAPH_SAMPLES = 200;
-    private static final float GRAPH_MAX_MS = 50f;
+    private static final int GRAPH_SAMPLES = 40;
+    private static final int GRAPH_MIN_FPS = 30;
+    private static final int GRAPH_MAX_FPS = 165;
+    private static final double GRAPH_LOG_SPAN = Math.log((double) GRAPH_MAX_FPS / GRAPH_MIN_FPS);
+    private static final long GRAPH_GAP_NS = 1_000_000_000L;
 
     private static final String[] GPU_STATIC_PATHS = {
             "/sys/class/kgsl/kgsl-3d0/gpubusy",
@@ -139,7 +142,7 @@ public class WinlatorHUD extends View {
     };
 
     private float TS, TSR, PAD, CORNER;
-    private float graphWidth;
+    private float graphWidth, graphHeight;
     private float textBaselineOffset, rendererBaselineOffset, separatorBaselineOffset;
 
     private final Paint pBg = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -157,8 +160,10 @@ public class WinlatorHUD extends View {
     private final Paint pChg = new Paint(TEXT_FLAGS);
     private final Paint pGraph = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pGraphBaseline = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final float[] graphSamples = new float[GRAPH_SAMPLES];
+    private final Paint pGraphCeiling = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final int[] graphSamples = new int[GRAPH_SAMPLES];
     private final float[] graphLines = new float[(GRAPH_SAMPLES - 1) * 4];
+    private int graphIndex, graphCount;
 
     private final RectF bgRect = new RectF();
 
@@ -274,6 +279,7 @@ public class WinlatorHUD extends View {
         float density = context.getResources().getDisplayMetrics().density;
         TS = 12f * density;
         graphWidth = 72f * density;
+        graphHeight = 22f * density;
         TSR = 11f * density;
         PAD = 6f * density;
         CORNER = 5f * density;
@@ -310,6 +316,8 @@ public class WinlatorHUD extends View {
         pGraph.setStrokeCap(Paint.Cap.ROUND);
         pGraphBaseline.setColor(C_GRAPH_BASELINE);
         pGraphBaseline.setStrokeWidth(density);
+        pGraphCeiling.setColor(C_GRAPH_BASELINE);
+        pGraphCeiling.setStrokeWidth(density);
         pFps.setTextSize(TS); pFps.setTypeface(mono); pFps.setColor(C_FPS);
         pRend.setTextSize(TSR); pRend.setTypeface(mono); pRend.setColor(C_REND);
         pRam.setTextSize(TS); pRam.setTypeface(mono); pRam.setColor(C_RAM);
@@ -877,16 +885,22 @@ public class WinlatorHUD extends View {
         // From one burst of presents to another, not tick to tick: see OutputRateMeter.
         float outFps = outputMeter.take(outputSource, now, 250_000_000L);
         if (outFps >= 0) snapOutputFps = outFps;
-        updateFpsText(snapOutputFps > 0 ? snapOutputFps : snapFps);
+        int fps = Math.round(snapOutputFps > 0 ? snapOutputFps : snapFps);
+        updateFpsText(fps);
+        if (dt >= GRAPH_GAP_NS) clearFpsGraph();
+        recordGraphFps(fps);
         refreshAverageText();
     }
 
-    private void updateFpsText(float fps) {
-        String value = Integer.toString(Math.round(fps));
+    private void updateFpsText(int fps) {
+        String value = Integer.toString(fps);
         if (!value.equals(strFps)) {
+            float previousWidth = Math.max(wValFps, wDynFps);
             strFps = value;
             wDynFps = pVal.measureText(strFps);
-            if (wDynFps > wValFps) requestRelayout();
+            if ((showMask & SHOW_FPS) != 0 && Math.max(wValFps, wDynFps) != previousWidth) {
+                requestRelayout();
+            }
         }
     }
 
@@ -928,7 +942,7 @@ public class WinlatorHUD extends View {
 
     private void drawHorizontal(Canvas canvas) {
         float x = PAD;
-        float rowH = TS + PAD * 2;
+        float rowH = TS + PAD * 2 + frameGraphExtraHeight();
         float rowCenterY = rowH * 0.5f;
         float baseline = rowCenterY + textBaselineOffset;
         float contentWidth = Math.min(getWidth(), measureHorizontalContent());
@@ -1028,13 +1042,15 @@ public class WinlatorHUD extends View {
 
     void resetGameFrameMeter() {
         fpsMeter.reset();
+        uiHandler.post(this::clearFpsGraph);
     }
 
     private void drawVertical(Canvas canvas) {
         float lineH = TS + PAD * 2;
         float rows = countVerticalRows();
         float width = Math.min(getWidth(), measureVerticalContent());
-        float height = rows * lineH + PAD;
+        float extraHeight = frameGraphExtraHeight();
+        float height = rows * lineH + PAD + extraHeight;
 
         drawPanel(canvas, width, height);
 
@@ -1106,7 +1122,7 @@ public class WinlatorHUD extends View {
         }
 
         if ((showMask & SHOW_FRAME_GRAPH) != 0) {
-            drawFrameGraph(canvas, PAD, baseline - textBaselineOffset);
+            drawFrameGraph(canvas, PAD, baseline - textBaselineOffset + extraHeight * 0.5f);
         }
     }
 
@@ -1156,20 +1172,23 @@ public class WinlatorHUD extends View {
     }
 
     private void drawFrameGraph(Canvas canvas, float left, float rowCenterY) {
-        float height = TS;
-        float bottom = rowCenterY + height * 0.5f;
+        float bottom = rowCenterY + graphHeight * 0.5f;
+        float top = bottom - graphHeight;
+        canvas.drawLine(left, top, left + graphWidth, top, pGraphCeiling);
         canvas.drawLine(left, bottom, left + graphWidth, bottom, pGraphBaseline);
 
-        int count = fpsMeter.copyRecentFrameTimesMs(graphSamples);
+        int count = graphCount;
         if (count < 2) return;
 
         // Keep the newest sample at the right edge as older frame times scroll left.
         float step = graphWidth / (GRAPH_SAMPLES - 1);
+        int first = (graphIndex - count + GRAPH_SAMPLES) % GRAPH_SAMPLES;
         float x = left + (GRAPH_SAMPLES - count) * step;
-        float y = bottom - height * Math.min(graphSamples[0] / GRAPH_MAX_MS, 1f);
+        float y = bottom - graphHeight * frameGraphFraction(graphSamples[first]);
         for (int i = 1; i < count; i++) {
             float nextX = x + step;
-            float nextY = bottom - height * Math.min(graphSamples[i] / GRAPH_MAX_MS, 1f);
+            int fps = graphSamples[(first + i) % GRAPH_SAMPLES];
+            float nextY = bottom - graphHeight * frameGraphFraction(fps);
             int offset = (i - 1) * 4;
             graphLines[offset] = x;
             graphLines[offset + 1] = y;
@@ -1179,6 +1198,30 @@ public class WinlatorHUD extends View {
             y = nextY;
         }
         canvas.drawLines(graphLines, 0, (count - 1) * 4, pGraph);
+    }
+
+    private static float frameGraphFraction(int fps) {
+        int bounded = Math.max(GRAPH_MIN_FPS, Math.min(fps, GRAPH_MAX_FPS));
+        return (float) (Math.log((double) bounded / GRAPH_MIN_FPS) / GRAPH_LOG_SPAN);
+    }
+
+    private void recordGraphFps(int fps) {
+        if (fps <= 0) {
+            clearFpsGraph();
+            return;
+        }
+        graphSamples[graphIndex] = fps;
+        graphIndex = (graphIndex + 1) % GRAPH_SAMPLES;
+        graphCount = Math.min(graphCount + 1, GRAPH_SAMPLES);
+    }
+
+    private void clearFpsGraph() {
+        graphIndex = 0;
+        graphCount = 0;
+    }
+
+    private float frameGraphExtraHeight() {
+        return (showMask & SHOW_FRAME_GRAPH) == 0 ? 0f : graphHeight - TS;
     }
 
     private float drawSep(Canvas canvas, float x, float rowCenterY) {
@@ -1421,7 +1464,7 @@ public class WinlatorHUD extends View {
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         float lineH = TS + PAD * 2;
         float width = vertical ? measureVerticalReserved() : measureHorizontalReserved();
-        float height = vertical ? (countVerticalRows() * lineH + PAD) : lineH;
+        float height = (vertical ? countVerticalRows() * lineH + PAD : lineH) + frameGraphExtraHeight();
         setMeasuredDimension((int) Math.ceil(width), (int) Math.ceil(height));
     }
 
@@ -1812,6 +1855,7 @@ public class WinlatorHUD extends View {
         pBorder.setAlpha(Math.round(Color.alpha(C_BORDER) * detailOpacity));
         pSep.setAlpha(Math.round(Color.alpha(C_SEP) * detailOpacity));
         pGraphBaseline.setAlpha(Math.round(Color.alpha(C_GRAPH_BASELINE) * detailOpacity));
+        pGraphCeiling.setAlpha(Math.round(Color.alpha(C_GRAPH_BASELINE) * detailOpacity * 0.5f));
     }
 
     private void resetFrameStats() {
@@ -1820,6 +1864,7 @@ public class WinlatorHUD extends View {
         snapOutputFps = 0;
         snapFps = 0;
         lastFpsNs = 0;
+        clearFpsGraph();
         updateFpsText(0);
         updateAverageText(0);
     }
