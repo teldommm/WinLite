@@ -87,7 +87,6 @@ public class ControlElement {
     private boolean swipeable = false;
     private float opacity = 1.0f;
     private int customColor = 0; 
-    private ColorFilter customColorFilter = null;
     private ColorFilter themeColorFilter = null;
     private int themeColorFilterColor = 1; 
     private boolean mouseMoveMode = false;
@@ -524,7 +523,6 @@ public class ControlElement {
 
     public void setCustomColor(int customColor) {
         this.customColor = customColor;
-        this.customColorFilter = customColor != 0 ? new PorterDuffColorFilter(customColor, PorterDuff.Mode.SRC_IN) : null;
     }
 
     public Rect getBoundingBox() {
@@ -655,13 +653,6 @@ public class ControlElement {
         }
     }
 
-    private static int rgba(int a, int r, int g, int b) {
-        return ((a & 0xff) << 24) | ((r & 0xff) << 16) | ((g & 0xff) << 8) | (b & 0xff);
-    }
-
-    
-    
-    
     private float getEffectiveOpacity() {
         float combined = opacity * inputControlsView.getOverlayOpacity();
         return inputControlsView.isEditMode() ? Math.max(0.35f, combined) : combined;
@@ -677,12 +668,13 @@ public class ControlElement {
         return (color & 0x00ffffff) | ((scaledAlpha & 0xff) << 24);
     }
 
-    private static final int WINLATOR_BLUE = 0xff2184ff;
-    private static final int DARK_SURFACE = 0xff06111d;
-    private static final int EDGE_SOFT = 0xff7fa8d8;
+    private static final int DARK_SURFACE = 0xff0c131a;
+    private static final int SURFACE_ALPHA = 144;
+    private static final int OUTLINE_ALPHA = 128;
+    private static final int PRESSED_SURFACE_ALPHA = 118;
+    private static final int PRESSED_OUTLINE_ALPHA = 225;
+    private static final float STICK_THUMB_RADIUS_RATIO = 0.54f;
 
-    
-    
     private int getThemeColor() {
         if (customColor != 0) return customColor;
         ControlsProfile profile = inputControlsView.getProfile();
@@ -701,7 +693,10 @@ public class ControlElement {
     private void invalidateSelf() {
         Rect rect = getBoundingBox();
         int pad = Math.max(4, inputControlsView.getSnappingSize() * 2);
-        if (type == Type.STICK) pad = Math.max(pad, rect.width() / 4);
+        if (type == Type.STICK) {
+            float thumbRadius = rect.height() * 0.5f * STICK_THUMB_RADIUS_RATIO;
+            pad = Math.max(pad, (int) Math.ceil(thumbRadius + getOutlineWidth() * 0.5f) + 1);
+        }
         
         inputControlsView.invalidateElement(expandedBounds(rect, pad));
     }
@@ -723,80 +718,54 @@ public class ControlElement {
         canvas.drawText(text, cx, cy - ((paint.descent() + paint.ascent()) * 0.5f), paint);
     }
 
-    private int colorForText(String text) {
-        return getThemeColor();
+    private float getOutlineWidth() {
+        return Math.max(1f, inputControlsView.getSnappingSize() * 0.10f);
     }
 
-    private void drawSoftRoundRect(Canvas canvas, float left, float top, float right, float bottom, float radius, boolean active) {
-        Paint paint = inputControlsView.getPaint();
-
-        
-        setupPaint(paint, Paint.Style.STROKE, withAlpha(getThemeColor(), active ? 64 : 16), Math.max(1f, inputControlsView.getSnappingSize() * 0.55f * scale));
-        canvas.drawRoundRect(left, top, right, bottom, radius, radius, paint);
-
-        setupPaint(paint, Paint.Style.STROKE, withAlpha(EDGE_SOFT, active ? 70 : 28), Math.max(1f, inputControlsView.getSnappingSize() * 0.22f * scale));
-        canvas.drawRoundRect(left, top, right, bottom, radius, radius, paint);
-
-        setupPaint(paint, Paint.Style.FILL, active ? withAlpha(getThemeColor(), 190) : withAlpha(DARK_SURFACE, 135), 0);
-        canvas.drawRoundRect(left, top, right, bottom, radius, radius, paint);
-
-        
-        float inset = Math.max(1f, inputControlsView.getSnappingSize() * 0.35f * scale);
-        setupPaint(paint, Paint.Style.STROKE, withAlpha(0xffffffff, active ? 58 : 24), Math.max(1f, inputControlsView.getSnappingSize() * 0.08f * scale));
-        canvas.drawRoundRect(left + inset, top + inset, right - inset, bottom - inset, Math.max(0, radius - inset), Math.max(0, radius - inset), paint);
+    private int getPressedContentColor(int accent) {
+        return ColorUtils.calculateLuminance(accent) >= 0.5 ? DARK_SURFACE : 0xffffffff;
     }
 
-    private void drawSoftCircle(Canvas canvas, float cx, float cy, float radius, boolean active, int accentColor, boolean fillActive) {
+    private void drawSurfaceRoundRect(Canvas canvas, float left, float top, float right, float bottom,
+                                      float radius, int accent, boolean active) {
         Paint paint = inputControlsView.getPaint();
-
-        setupPaint(paint, Paint.Style.STROKE, withAlpha(getThemeColor(), active ? 72 : 18), Math.max(1f, inputControlsView.getSnappingSize() * 0.55f * scale));
-        canvas.drawCircle(cx, cy, radius, paint);
-
-        setupPaint(paint, Paint.Style.STROKE, withAlpha(EDGE_SOFT, active ? 74 : 30), Math.max(1f, inputControlsView.getSnappingSize() * 0.20f * scale));
-        canvas.drawCircle(cx, cy, radius, paint);
-
-        setupPaint(paint, Paint.Style.FILL, active && fillActive ? withAlpha(accentColor, 190) : withAlpha(DARK_SURFACE, 140), 0);
-        canvas.drawCircle(cx, cy, radius, paint);
-
-        setupPaint(paint, Paint.Style.STROKE, withAlpha(0xffffffff, active ? 44 : 18), Math.max(1f, inputControlsView.getSnappingSize() * 0.08f * scale));
-        canvas.drawCircle(cx, cy, radius * 0.88f, paint);
+        setupPaint(paint, Paint.Style.FILL,
+                withAlpha(active ? accent : DARK_SURFACE, active ? PRESSED_SURFACE_ALPHA : SURFACE_ALPHA), 0);
+        canvas.drawRoundRect(left, top, right, bottom, radius, radius, paint);
+        setupPaint(paint, Paint.Style.STROKE,
+                withAlpha(accent, active ? PRESSED_OUTLINE_ALPHA : OUTLINE_ALPHA), getOutlineWidth());
+        canvas.drawRoundRect(left, top, right, bottom, radius, radius, paint);
     }
 
-    private void drawTriangle(Canvas canvas, float cx, float cy, float size, int direction, int color) {
+    private void drawSurfaceCircle(Canvas canvas, float cx, float cy, float radius, int accent, boolean active) {
         Paint paint = inputControlsView.getPaint();
+        setupPaint(paint, Paint.Style.FILL,
+                withAlpha(active ? accent : DARK_SURFACE, active ? PRESSED_SURFACE_ALPHA : SURFACE_ALPHA), 0);
+        canvas.drawCircle(cx, cy, radius, paint);
+        setupPaint(paint, Paint.Style.STROKE,
+                withAlpha(accent, active ? PRESSED_OUTLINE_ALPHA : OUTLINE_ALPHA), getOutlineWidth());
+        canvas.drawCircle(cx, cy, radius, paint);
+    }
+
+    private void drawDPadPiece(Canvas canvas, float cx, float cy, float size, int direction, int accent, boolean active) {
+        float halfSize = size * 0.5f;
+        drawSurfaceRoundRect(canvas, cx - halfSize, cy - halfSize, cx + halfSize, cy + halfSize,
+                size * 0.28f, accent, active);
+
+        float arrowHalfWidth = size * 0.15f;
         Path path = inputControlsView.getPath();
-        path.reset();
+        path.rewind();
+        path.moveTo(cx - arrowHalfWidth, cy + arrowHalfWidth * 0.42f);
+        path.lineTo(cx, cy - arrowHalfWidth * 0.60f);
+        path.lineTo(cx + arrowHalfWidth, cy + arrowHalfWidth * 0.42f);
 
-        if (direction == 0) { 
-            path.moveTo(cx, cy - size);
-            path.lineTo(cx - size * 0.85f, cy + size * 0.65f);
-            path.lineTo(cx + size * 0.85f, cy + size * 0.65f);
-        }
-        else if (direction == 1) { 
-            path.moveTo(cx + size, cy);
-            path.lineTo(cx - size * 0.65f, cy - size * 0.85f);
-            path.lineTo(cx - size * 0.65f, cy + size * 0.85f);
-        }
-        else if (direction == 2) { 
-            path.moveTo(cx, cy + size);
-            path.lineTo(cx - size * 0.85f, cy - size * 0.65f);
-            path.lineTo(cx + size * 0.85f, cy - size * 0.65f);
-        }
-        else { 
-            path.moveTo(cx - size, cy);
-            path.lineTo(cx + size * 0.65f, cy - size * 0.85f);
-            path.lineTo(cx + size * 0.65f, cy + size * 0.85f);
-        }
-        path.close();
-
-        setupPaint(paint, Paint.Style.FILL, color, 0);
+        Paint paint = inputControlsView.getPaint();
+        int color = active ? getPressedContentColor(accent) : accent;
+        setupPaint(paint, Paint.Style.STROKE, withAlpha(color, active ? 250 : 220), Math.max(1f, size * 0.037f));
+        canvas.save();
+        canvas.rotate(direction * 90f, cx, cy);
         canvas.drawPath(path, paint);
-    }
-
-    private void drawDPadPiece(Canvas canvas, float cx, float cy, float size, int direction, boolean active) {
-        float radius = size * 0.28f;
-        drawSoftRoundRect(canvas, cx - size * 0.5f, cy - size * 0.5f, cx + size * 0.5f, cy + size * 0.5f, radius, active);
-        drawTriangle(canvas, cx, cy, size * 0.22f, direction, active ? withAlpha(0xffffffff, 255) : withAlpha(getThemeColor(), 255));
+        canvas.restore();
     }
 
     private void drawMouseGlyph(Canvas canvas, float cx, float cy, float size, int color) {
@@ -815,6 +784,7 @@ public class ControlElement {
         Rect boundingBox = getBoundingBox();
         float strokeWidth = Math.max(1f, snappingSize * 0.16f * scale);
         boolean active = isVisuallyPressed();
+        int accent = getThemeColor();
 
         switch (type) {
             case BUTTON: {
@@ -823,42 +793,33 @@ public class ControlElement {
                 float w = boundingBox.width();
                 float h = boundingBox.height();
 
-                String label = getDisplayText();
-                int accent = colorForText(label);
-                boolean faceButton = "A".equalsIgnoreCase(label) || "B".equalsIgnoreCase(label) || "X".equalsIgnoreCase(label) || "Y".equalsIgnoreCase(label);
+                int contentColor = active ? getPressedContentColor(accent) : accent;
 
                 switch (shape) {
                     case CIRCLE: {
-                        
-                        drawSoftCircle(canvas, cx, cy, w * 0.5f, active, accent, true);
+                        drawSurfaceCircle(canvas, cx, cy, w * 0.5f, accent, active);
                         break;
                     }
-                    // RECT and ROUND_RECT used to share one branch (both drawn as a pill), so
-                    // switching between them changed nothing. RECT is now a rectangle with the
-                    // same small corner radius as SQUARE; ROUND_RECT keeps the pill shape.
-                    case RECT: {
+                    case RECT:
+                    case SQUARE: {
                         float radius = snappingSize * 1.05f * scale;
-                        drawSoftRoundRect(canvas, boundingBox.left, boundingBox.top, boundingBox.right, boundingBox.bottom, radius, active);
+                        drawSurfaceRoundRect(canvas, boundingBox.left, boundingBox.top,
+                                boundingBox.right, boundingBox.bottom, radius, accent, active);
                         break;
                     }
                     case ROUND_RECT: {
                         float radius = h * 0.45f;
-                        drawSoftRoundRect(canvas, boundingBox.left, boundingBox.top, boundingBox.right, boundingBox.bottom, radius, active);
-                        break;
-                    }
-                    case SQUARE: {
-                        float radius = snappingSize * 1.05f * scale;
-                        drawSoftRoundRect(canvas, boundingBox.left, boundingBox.top, boundingBox.right, boundingBox.bottom, radius, active);
+                        drawSurfaceRoundRect(canvas, boundingBox.left, boundingBox.top,
+                                boundingBox.right, boundingBox.bottom, radius, accent, active);
                         break;
                     }
                 }
 
                 if (iconId > 0 || customIconPath != null) {
-                    drawIcon(canvas, cx, cy, w, h, iconId);
+                    drawIcon(canvas, cx, cy, w, h, iconId, contentColor);
                 }
                 else {
-                    int textColor = active ? 0xffffffff : accent;
-                    drawCenteredText(canvas, label, cx, cy, w * 0.55f, snappingSize * 2.1f * scale, textColor);
+                    drawCenteredText(canvas, getDisplayText(), cx, cy, w * 0.55f, snappingSize * 2.1f * scale, contentColor);
                 }
                 break;
             }
@@ -867,35 +828,14 @@ public class ControlElement {
                 float cx = boundingBox.centerX();
                 float cy = boundingBox.centerY();
 
-                
-                
-                
-                
                 float base = Math.min(boundingBox.width(), boundingBox.height());
-                float piece = base * 0.30f;       
-                float dist = piece * 1.15f;       
-                float centerSize = piece * 0.26f; 
-
-                
-                setupPaint(paint, Paint.Style.FILL, withAlpha(DARK_SURFACE, active ? 72 : 42), 0);
-                canvas.drawRoundRect(
-                        cx - centerSize * 0.5f,
-                        cy - centerSize * 0.5f,
-                        cx + centerSize * 0.5f,
-                        cy + centerSize * 0.5f,
-                        centerSize * 0.22f,
-                        centerSize * 0.22f,
-                        paint
-                );
-
-                // Pieces light up per pressed direction, so the element-wide `active` flag never
-                // reached them and a D-pad selected in the editor looked unselected. In the editor
-                // a selected D-pad lights all four pieces, like other elements' pressed look.
+                float piece = base * 0.30f;
+                float dist = piece * 1.15f;
                 boolean editorSelected = selected && inputControlsView.isEditMode();
-                drawDPadPiece(canvas, cx, cy - dist, piece, 0, editorSelected || (states.length > 0 && states[0]));
-                drawDPadPiece(canvas, cx + dist, cy, piece, 1, editorSelected || (states.length > 1 && states[1]));
-                drawDPadPiece(canvas, cx, cy + dist, piece, 2, editorSelected || (states.length > 2 && states[2]));
-                drawDPadPiece(canvas, cx - dist, cy, piece, 3, editorSelected || (states.length > 3 && states[3]));
+                drawDPadPiece(canvas, cx, cy - dist, piece, 0, accent, editorSelected || (states.length > 0 && states[0]));
+                drawDPadPiece(canvas, cx + dist, cy, piece, 1, accent, editorSelected || (states.length > 1 && states[1]));
+                drawDPadPiece(canvas, cx, cy + dist, piece, 2, accent, editorSelected || (states.length > 2 && states[2]));
+                drawDPadPiece(canvas, cx - dist, cy, piece, 3, accent, editorSelected || (states.length > 3 && states[3]));
                 break;
             }
 
@@ -909,16 +849,16 @@ public class ControlElement {
                 Path path = inputControlsView.getPath();
                 path.reset();
 
-                drawSoftRoundRect(canvas, boundingBox.left, boundingBox.top, boundingBox.right, boundingBox.bottom, radius, active);
+                drawSurfaceRoundRect(canvas, boundingBox.left, boundingBox.top,
+                        boundingBox.right, boundingBox.bottom, radius, accent, active);
 
                 canvas.save();
                 path.addRoundRect(boundingBox.left, boundingBox.top, boundingBox.right, boundingBox.bottom, radius, radius, Path.Direction.CW);
                 canvas.clipPath(path);
 
-                
-                
                 boolean isPressingSegment = currentPointerId != -1 && !scroller.isScrolling();
                 Binding pressedBinding = scroller.getBinding();
+                int contentColor = active ? getPressedContentColor(accent) : accent;
 
                 if (orientation == 0) {
                     float startX = boundingBox.left - scrollOffset % elementSize;
@@ -928,10 +868,10 @@ public class ControlElement {
                         boolean segmentPressed = isPressingSegment && pressedBinding == getRangeBindingForIndex(range, index);
                         if (startX < boundingBox.right && startX + elementSize > boundingBox.left) {
                             if (segmentPressed) {
-                                setupPaint(paint, Paint.Style.FILL, withAlpha(getThemeColor(), 150), 0);
+                                setupPaint(paint, Paint.Style.FILL, withAlpha(accent, PRESSED_SURFACE_ALPHA), 0);
                                 canvas.drawRect(startX, boundingBox.top, startX + elementSize, boundingBox.bottom, paint);
                             }
-                            drawCenteredText(canvas, text, startX + elementSize * 0.5f, y, elementSize - strokeWidth * 2, minTextSize, segmentPressed ? 0xffffffff : getThemeColor());
+                            drawCenteredText(canvas, text, startX + elementSize * 0.5f, y, elementSize - strokeWidth * 2, minTextSize, contentColor);
                         }
                         startX += elementSize;
                     }
@@ -943,10 +883,10 @@ public class ControlElement {
                         boolean segmentPressed = isPressingSegment && pressedBinding == getRangeBindingForIndex(range, i);
                         if (startY < boundingBox.bottom && startY + elementSize > boundingBox.top) {
                             if (segmentPressed) {
-                                setupPaint(paint, Paint.Style.FILL, withAlpha(getThemeColor(), 150), 0);
+                                setupPaint(paint, Paint.Style.FILL, withAlpha(accent, PRESSED_SURFACE_ALPHA), 0);
                                 canvas.drawRect(boundingBox.left, startY, boundingBox.right, startY + elementSize, paint);
                             }
-                            drawCenteredText(canvas, text, x, startY + elementSize * 0.5f, boundingBox.width() - strokeWidth * 2, minTextSize, segmentPressed ? 0xffffffff : getThemeColor());
+                            drawCenteredText(canvas, text, x, startY + elementSize * 0.5f, boundingBox.width() - strokeWidth * 2, minTextSize, contentColor);
                         }
                         startY += elementSize;
                     }
@@ -960,48 +900,35 @@ public class ControlElement {
                 float cx = stickCenterX(boundingBox);
                 float cy = stickCenterY(boundingBox);
                 float outer = boundingBox.height() * 0.5f;
-                float innerRing = outer * 0.52f;
-                float thumbRadius = outer * 0.42f;
+                float thumbRadius = outer * STICK_THUMB_RADIUS_RATIO;
+                drawSurfaceCircle(canvas, cx, cy, outer, accent, selected);
 
-                
-                setupPaint(paint, Paint.Style.FILL, withAlpha(DARK_SURFACE, active ? 155 : 118), 0);
-                canvas.drawCircle(cx, cy, outer, paint);
-
-                
-                setupPaint(paint, Paint.Style.STROKE, withAlpha(EDGE_SOFT, active ? 62 : 26), Math.max(1f, snappingSize * 0.20f * scale));
-                canvas.drawCircle(cx, cy, outer * 0.96f, paint);
-                setupPaint(paint, Paint.Style.STROKE, withAlpha(getThemeColor(), active ? 72 : 20), Math.max(1f, snappingSize * 0.50f * scale));
-                canvas.drawCircle(cx, cy, outer * 0.98f, paint);
-
-                
-                setupPaint(paint, Paint.Style.STROKE, withAlpha(getThemeColor(), active ? 235 : 205), Math.max(1f, snappingSize * 0.22f * scale));
-                canvas.drawCircle(cx, cy, innerRing, paint);
-
-                // Thumb follows the finger only while held; otherwise it sits in the centre. (The
-                // cached position used to stay behind when the stick was moved in the editor.)
+                // A held stick uses the current touch position. At rest the thumb follows the base.
                 boolean held = currentPointerId != -1 && currentPosition != null;
                 float thumbstickX = held ? currentPosition.x : cx;
                 float thumbstickY = held ? currentPosition.y : cy;
 
-                setupPaint(paint, Paint.Style.FILL, withAlpha(DARK_SURFACE, 190), 0);
+                setupPaint(paint, Paint.Style.FILL, withAlpha(accent, 126), 0);
                 canvas.drawCircle(thumbstickX, thumbstickY, thumbRadius, paint);
-
-                setupPaint(paint, Paint.Style.STROKE, withAlpha(EDGE_SOFT, 45), Math.max(1f, snappingSize * 0.12f * scale));
-                canvas.drawCircle(thumbstickX, thumbstickY, thumbRadius * 0.96f, paint);
+                setupPaint(paint, Paint.Style.STROKE, withAlpha(accent, 170), getOutlineWidth());
+                canvas.drawCircle(thumbstickX, thumbstickY, thumbRadius, paint);
                 break;
             }
 
             case TRACKPAD: {
-                
                 float radius = boundingBox.height() * 0.18f;
-                drawSoftRoundRect(canvas, boundingBox.left, boundingBox.top, boundingBox.right, boundingBox.bottom, radius, active);
-                drawMouseGlyph(canvas, boundingBox.centerX(), boundingBox.centerY(), Math.min(boundingBox.width(), boundingBox.height()) * 0.45f, withAlpha(getThemeColor(), active ? 220 : 95));
+                drawSurfaceRoundRect(canvas, boundingBox.left, boundingBox.top,
+                        boundingBox.right, boundingBox.bottom, radius, accent, active);
+                int glyphColor = active ? getPressedContentColor(accent) : accent;
+                drawMouseGlyph(canvas, boundingBox.centerX(), boundingBox.centerY(),
+                        Math.min(boundingBox.width(), boundingBox.height()) * 0.45f,
+                        withAlpha(glyphColor, active ? 220 : 95));
                 break;
             }
         }
     }
 
-    private void drawIcon(Canvas canvas, float cx, float cy, float width, float height, int iconId) {
+    private void drawIcon(Canvas canvas, float cx, float cy, float width, float height, int iconId, int tint) {
         Paint paint = inputControlsView.getPaint();
 
         Bitmap icon = null;
@@ -1027,16 +954,11 @@ public class ControlElement {
         paint.setAlpha(Math.max(0, Math.min(255, iconAlpha)));
 
         if (!isCustom) {
-            if (customColorFilter != null) {
-                paint.setColorFilter(customColorFilter);
-            } else {
-                int themeColor = getThemeColor();
-                if (themeColorFilter == null || themeColorFilterColor != themeColor) {
-                    themeColorFilter = new PorterDuffColorFilter(themeColor, PorterDuff.Mode.SRC_IN);
-                    themeColorFilterColor = themeColor;
-                }
-                paint.setColorFilter(themeColorFilter);
+            if (themeColorFilter == null || themeColorFilterColor != tint) {
+                themeColorFilter = new PorterDuffColorFilter(tint, PorterDuff.Mode.SRC_IN);
+                themeColorFilterColor = tint;
             }
+            paint.setColorFilter(themeColorFilter);
         }
 
         int margin = (int)(inputControlsView.getSnappingSize() * (shape == Shape.CIRCLE || shape == Shape.SQUARE ? 1.65f : 0.85f) * scale);
