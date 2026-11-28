@@ -385,6 +385,7 @@ private fun FpsLimiterCard(
     // The last preset is the panel's maximum, including rates such as 144 Hz.
     val maxPresetPosition = (maxFps - 1) / FPS_STEP + 1
     val customPosition = maxPresetPosition + 1
+    val customDefault = minOf(FPS_CUSTOM_DEFAULT, maxFps)
     val initialPosition = when {
         initialFps <= 0 -> 0
         initialFps == maxFps -> maxPresetPosition
@@ -393,7 +394,7 @@ private fun FpsLimiterCard(
     }
     var position by remember { mutableStateOf(initialPosition) }
     var customText by remember {
-        mutableStateOf(if (initialPosition == customPosition) initialFps.toString() else "")
+        mutableStateOf((if (initialPosition == customPosition) initialFps else customDefault).toString())
     }
     // Last value handed to onFpsChanged, so the same limit isn't re-saved (shortcut.saveData()
     // writes to disk) on every slider release or keystroke that doesn't change it.
@@ -401,18 +402,17 @@ private fun FpsLimiterCard(
     val focusManager = LocalFocusManager.current
 
     fun presetLimit() = minOf(position * FPS_STEP, maxFps)
-    fun customValue(): Int? = customText.toIntOrNull()?.takeIf { it > 0 }?.coerceAtMost(maxFps)
 
-    // null = nothing valid to apply yet (Custom selected with an empty field): keep the
-    // current limit instead of silently jumping to some default.
-    fun chosenLimit(): Int? = when {
-        position <= 0 -> 0
-        position < customPosition -> presetLimit()
-        else -> customValue()
+    fun commitCustomValue(): Int {
+        val limit = customText.toIntOrNull()?.takeIf { it > 0 }?.coerceAtMost(maxFps)
+            ?: applied.takeIf { it > 0 }
+            ?: customDefault
+        customText = limit.toString()
+        return limit
     }
 
     fun apply() {
-        val limit = chosenLimit() ?: return
+        val limit = if (position == customPosition) commitCustomValue() else presetLimit()
         if (limit != applied) {
             applied = limit
             onFpsChanged(limit)
@@ -435,10 +435,9 @@ private fun FpsLimiterCard(
             },
             value = position.toFloat(),
             onValueChange = {
-                position = it.roundToInt().coerceIn(0, customPosition)
-                if (position == customPosition && customText.isEmpty()) {
-                    customText = minOf(FPS_CUSTOM_DEFAULT, maxFps).toString()
-                }
+                val nextPosition = it.roundToInt().coerceIn(0, customPosition)
+                if (position == customPosition && nextPosition != position) commitCustomValue()
+                position = nextPosition
             },
             onValueChangeFinished = { apply() },
             valueRange = 0f..customPosition.toFloat()
@@ -460,11 +459,7 @@ private fun FpsLimiterCard(
                     .onFocusChanged { focus ->
                         val wasActive = SidebarTextInputFocus.active
                         SidebarTextInputFocus.active = focus.isFocused
-                        if (wasActive && !focus.isFocused) {
-                            // Normalize and apply once when the field loses focus.
-                            customValue()?.let { customText = it.toString() }
-                            apply()
-                        }
+                        if (wasActive && !focus.isFocused && position == customPosition) apply()
                     }
             )
         }
