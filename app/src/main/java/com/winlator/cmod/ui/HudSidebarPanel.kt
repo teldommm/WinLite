@@ -162,7 +162,7 @@ private fun HudSidebarPanel(state: HudPanelState, callbacks: HudPanelCallbacks) 
             }
 
             // Puts the current style's HUD back to its defaults: 1.0x size and full opacity for
-            // both; for Modern also the top-left corner, horizontal layout, all metrics shown and
+            // both. For Modern, also restore the top-left corner, horizontal layout, default metrics and
             // dual-cell correction off. Doesn't change whether the HUD is on.
             SidebarGap()
             SidebarActionRow(label = uiStr(R.string.ui_reset_hud_layout)) {
@@ -196,6 +196,7 @@ private fun HudMetricsGrid() {
     MetricCheckboxRow(context, uiStr(R.string.ui_cpu_usage), WinlatorHUD.SHOW_CPU_USAGE, uiStr(R.string.ui_cpu_temp), WinlatorHUD.SHOW_CPU_TEMP)
     MetricCheckboxRow(context, "RAM", WinlatorHUD.SHOW_RAM, uiStr(R.string.ui_power), WinlatorHUD.SHOW_POWER)
     MetricCheckboxRow(context, uiStr(R.string.ui_battery_temp), WinlatorHUD.SHOW_BATTERY_TEMP, uiStr(R.string.ui_charge_state), WinlatorHUD.SHOW_CHARGE_STATE)
+    MetricCheckbox(context, "AVG", WinlatorHUD.SHOW_AVERAGE, Modifier.fillMaxWidth(0.5f))
     Spacer(Modifier.height(6.dp))
     DualCellRow(context)
 }

@@ -67,7 +67,7 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
     private int     pendingFilterMode     = 0;
     private int     pendingPostFXMode     = 0;
     private float   pendingSharpness      = 0.5f;
-    private boolean pendingWfgEnabled     = false;
+    private volatile boolean pendingWfgEnabled = false;
     private boolean pendingPerfHint       = false;
     private int     pendingWfgFlowSide    = 180;
     private boolean pendingWfgFastInterp  = true;
@@ -626,6 +626,7 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
 
     @Override
     public boolean readFrameCounts(long[] out) {
+        if (!pendingWfgEnabled) return false;
         synchronized (lock) {
             return nativeHandle != 0 && nativeGetFrameCounts(nativeHandle, out);
         }
@@ -686,7 +687,11 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
     @Override
     public void setUnviewableWMClasses(String... classes) { XCore.setHiddenWindowClasses(classes); }
 
-    public void setFpsWindowId(int id) { fpsWindowId = id; }
+    public void setFpsWindowId(int id) {
+        if (fpsWindowId == id) return;
+        if (hudRef != null) hudRef.resetGameFrameMeter();
+        fpsWindowId = id;
+    }
     public void setFrameRating(Object fr) {
         if (fr instanceof WinlatorHUD) {
             hudRef = (WinlatorHUD) fr;

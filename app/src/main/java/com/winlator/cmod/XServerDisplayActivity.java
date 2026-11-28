@@ -1569,6 +1569,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 classicHud.setVisibility(View.GONE);
                 rootView.addView(classicHud);
                 renderer.setFrameRating(classicHud);
+                classicHud.enableByUser();
             } else if (hudMode == 2) {
 
                 modernHud = new WinlatorHUD(this);

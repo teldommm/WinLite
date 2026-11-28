@@ -53,6 +53,7 @@ public class WinlatorHUD extends View {
     public static final int SHOW_CPU_TEMP = 1 << 8;
     public static final int SHOW_BATTERY_TEMP = 1 << 9;
     public static final int SHOW_CHARGE_STATE = 1 << 10;
+    public static final int SHOW_AVERAGE = 1 << 11;
 
     public static final int SHOW_GPU = SHOW_GPU_USAGE;
     public static final int SHOW_CPU = SHOW_CPU_USAGE;
@@ -81,6 +82,8 @@ public class WinlatorHUD extends View {
             | Paint.SUBPIXEL_TEXT_FLAG | Paint.LINEAR_TEXT_FLAG;
     private static final long STATS_INTERVAL_MS = 1500L;
     private static final float DRAG_THRESH = 10f;
+    private static final String AVG_LABEL = "AVG ";
+    private static final String AVG_EMPTY = "—";
 
     private static final String[] GPU_STATIC_PATHS = {
             "/sys/class/kgsl/kgsl-3d0/gpubusy",
@@ -145,16 +148,17 @@ public class WinlatorHUD extends View {
     private final Paint pRend = new Paint(TEXT_FLAGS);
     private final Paint pRam = new Paint(TEXT_FLAGS);
     private final Paint pSep = new Paint(TEXT_FLAGS);
-    private final Paint pFpsArrow = new Paint(TEXT_FLAGS);
     private final Paint pChg = new Paint(TEXT_FLAGS);
     private final RectF bgRect = new RectF();
 
     private float wLabelGpu, wLabelCpu, wLabelRam, wLabelPwr, wLabelTmp, wLabelFps, wSep;
     private float wVal100pct, wValCpuTemp, wValFps, wValWatt, wValTemp, wChg, wChgStandalone;
+    private float wLabelAvg, wValAvg, wDynAvg;
     private float wInnerSpace;
 
     private volatile String strGpu = "N/A", strCpuUsage = "N/A", strCpuTemp = "";
     private volatile String strRam = "N/A", strPwr = "N/A", strTmp = "", strFps = "0";
+    private String strAvg = AVG_EMPTY;
     private volatile String strRend = "Vulkan", gpuNameLabel = "";
 
     private volatile float wDynGpu, wDynCpuUsage, wDynCpuTemp, wDynRam, wDynPwr;
@@ -179,10 +183,8 @@ public class WinlatorHUD extends View {
                 });
             };
 
-    private final FrameSpanMeter fpsMeter = new FrameSpanMeter();
+    private final FrameSpanMeter fpsMeter = new FrameSpanMeter(true);
     private long lastFpsNs = 0;
-    // While WFG generates frames the FPS reads "game → output", as in WinNative.
-    private static final String FPS_ARROW = " → ";
     private volatile OutputFrameSource outputSource;
     private final OutputRateMeter outputMeter = new OutputRateMeter();
     private float snapOutputFps = 0;
@@ -304,7 +306,6 @@ public class WinlatorHUD extends View {
         pRend.setTextSize(TSR); pRend.setTypeface(mono); pRend.setColor(C_REND);
         pRam.setTextSize(TS); pRam.setTypeface(mono); pRam.setColor(C_RAM);
         pSep.setTextSize(TS); pSep.setTypeface(mono); pSep.setColor(C_SEP);
-        pFpsArrow.set(pSep);
         pChg.setTextSize(TS); pChg.setTypeface(mono); pChg.setColor(C_CHG);
 
         // Use a fixed glyph height so changing values keep the same baseline.
@@ -322,12 +323,14 @@ public class WinlatorHUD extends View {
         wLabelPwr = pBat.measureText("PWR ");
         wLabelTmp = pTmp.measureText("BAT ");
         wLabelFps = pFps.measureText("FPS ");
+        wLabelAvg = pFps.measureText(AVG_LABEL);
         wSep = pSep.measureText(" | ");
         wInnerSpace = pVal.measureText(" ");
 
         wVal100pct = pVal.measureText("100%");
         wValCpuTemp = pVal.measureText("150°C");
         wValFps = pVal.measureText("9999") + 2f * density;
+        wValAvg = pVal.measureText("9999 FPS 999.9 ms");
         wValWatt = Math.max(pVal.measureText("+99.9W"), pVal.measureText("\u221299.9W"));
         wValTemp = pVal.measureText("150°C");
         wChg = pChg.measureText(" CHG");
@@ -340,6 +343,7 @@ public class WinlatorHUD extends View {
         wDynPwr = pVal.measureText(strPwr);
         wDynTmp = pVal.measureText(strTmp);
         wDynFps = pVal.measureText(strFps);
+        wDynAvg = pVal.measureText(strAvg);
         wDynRend = pRend.measureText(strRend);
         wDynGpuName = 0f;
     }
@@ -866,17 +870,30 @@ public class WinlatorHUD extends View {
         if (measuredFps >= 0) snapFps = measuredFps;
         lastFpsNs = now;
 
-        String value = String.format(Locale.US, "%.0f", snapFps);
         // From one burst of presents to another, not tick to tick: see OutputRateMeter.
         float outFps = outputMeter.take(outputSource, now, 250_000_000L);
         if (outFps >= 0) snapOutputFps = outFps;
-        if (snapOutputFps > 0) {
-            value += FPS_ARROW + String.format(Locale.US, "%.0f", snapOutputFps);
-        }
+        updateFpsText(snapOutputFps > 0 ? snapOutputFps : snapFps);
+        if ((showMask & SHOW_AVERAGE) != 0) updateAverageText(fpsMeter.averageFrameTimeMs());
+    }
+
+    private void updateFpsText(float fps) {
+        String value = Integer.toString(Math.round(fps));
         if (!value.equals(strFps)) {
             strFps = value;
             wDynFps = pVal.measureText(strFps);
             if (wDynFps > wValFps) requestRelayout();
+        }
+    }
+
+    private void updateAverageText(double ms) {
+        String value = ms > 0
+                ? String.format(Locale.US, "%d FPS %.1f ms", Math.round(1000.0 / ms), ms)
+                : AVG_EMPTY;
+        if (!value.equals(strAvg)) {
+            strAvg = value;
+            wDynAvg = pVal.measureText(strAvg);
+            if (wDynAvg > wValAvg) requestRelayout();
         }
     }
 
@@ -994,8 +1011,15 @@ public class WinlatorHUD extends View {
         if ((showMask & SHOW_FPS) != 0) {
             if (hasGroup) x += drawSep(canvas, x, rowCenterY);
             canvas.drawText("FPS ", x, baseline, pFps);
-            x += wLabelFps;
-            drawFpsValue(canvas, x, baseline);
+            canvas.drawText(strFps, x + wLabelFps, baseline, pVal);
+            x += wLabelFps + wDynFps;
+            hasGroup = true;
+        }
+
+        if ((showMask & SHOW_AVERAGE) != 0) {
+            if (hasGroup) x += drawSep(canvas, x, rowCenterY);
+            canvas.drawText(AVG_LABEL, x, baseline, pFps);
+            canvas.drawText(strAvg, x + wLabelAvg, baseline, pVal);
         }
     }
 
@@ -1005,20 +1029,8 @@ public class WinlatorHUD extends View {
         snapOutputFps = 0;
     }
 
-    /** The game's fps, then the output fps in the FPS colour while WFG generates frames. */
-    private void drawFpsValue(Canvas canvas, float x, float baseline) {
-        String value = strFps;
-        int arrow = value.indexOf(FPS_ARROW);
-        if (arrow < 0) {
-            canvas.drawText(value, x, baseline, pVal);
-            return;
-        }
-        String game = value.substring(0, arrow);
-        canvas.drawText(game, x, baseline, pVal);
-        x += pVal.measureText(game);
-        canvas.drawText(FPS_ARROW, x, baseline, pFpsArrow);
-        x += pVal.measureText(FPS_ARROW);
-        canvas.drawText(value.substring(arrow + FPS_ARROW.length()), x, baseline, pFps);
+    void resetGameFrameMeter() {
+        fpsMeter.reset();
     }
 
     private void drawVertical(Canvas canvas) {
@@ -1093,7 +1105,13 @@ public class WinlatorHUD extends View {
 
         if ((showMask & SHOW_FPS) != 0) {
             canvas.drawText("FPS ", PAD, baseline, pFps);
-            drawFpsValue(canvas, PAD + wLabelFps, baseline);
+            canvas.drawText(strFps, PAD + wLabelFps, baseline, pVal);
+            baseline += lineH;
+        }
+
+        if ((showMask & SHOW_AVERAGE) != 0) {
+            canvas.drawText(AVG_LABEL, PAD, baseline, pFps);
+            canvas.drawText(strAvg, PAD + wLabelAvg, baseline, pVal);
         }
     }
 
@@ -1145,6 +1163,10 @@ public class WinlatorHUD extends View {
         }
         if ((showMask & SHOW_FPS) != 0) {
             width += wLabelFps + wDynFps;
+            groups++;
+        }
+        if ((showMask & SHOW_AVERAGE) != 0) {
+            width += wLabelAvg + wDynAvg;
             groups++;
         }
 
@@ -1199,6 +1221,10 @@ public class WinlatorHUD extends View {
             width += wLabelFps + Math.max(wValFps, wDynFps);
             groups++;
         }
+        if ((showMask & SHOW_AVERAGE) != 0) {
+            width += wLabelAvg + Math.max(wValAvg, wDynAvg);
+            groups++;
+        }
 
         if (groups > 1) width += (groups - 1) * wSep;
         return width;
@@ -1240,6 +1266,9 @@ public class WinlatorHUD extends View {
         }
         if ((showMask & SHOW_FPS) != 0) {
             width = Math.max(width, PAD * 2 + wLabelFps + wDynFps);
+        }
+        if ((showMask & SHOW_AVERAGE) != 0) {
+            width = Math.max(width, PAD * 2 + wLabelAvg + wDynAvg);
         }
         return width;
     }
@@ -1286,6 +1315,10 @@ public class WinlatorHUD extends View {
         if ((showMask & SHOW_FPS) != 0) {
             width = Math.max(width,
                     PAD * 2 + wLabelFps + Math.max(wValFps, wDynFps));
+        }
+        if ((showMask & SHOW_AVERAGE) != 0) {
+            width = Math.max(width,
+                    PAD * 2 + wLabelAvg + Math.max(wValAvg, wDynAvg));
         }
         return width;
     }
@@ -1347,6 +1380,7 @@ public class WinlatorHUD extends View {
         else if ((showMask & SHOW_CHARGE_STATE) != 0 && snapCharging) rows++;
         if ((showMask & SHOW_BATTERY_TEMP) != 0) rows++;
         if ((showMask & SHOW_FPS) != 0) rows++;
+        if ((showMask & SHOW_AVERAGE) != 0) rows++;
         return Math.max(1, rows);
     }
 
@@ -1667,15 +1701,7 @@ public class WinlatorHUD extends View {
 
         uiHandler.postDelayed(() -> {
             if (rendererActive) return;
-            fpsMeter.reset();
-            outputMeter.reset();
-            snapOutputFps = 0;
-            snapFps = 0;
-            lastFpsNs = 0;
-            if (!"0".equals(strFps)) {
-                strFps = "0";
-                wDynFps = pVal.measureText("0");
-            }
+            resetFrameStats();
 
             if (userEnabled) {
                 invalidate();
@@ -1753,12 +1779,18 @@ public class WinlatorHUD extends View {
         pSep.setAlpha(Math.round(Color.alpha(C_SEP) * detailOpacity));
     }
 
-    public void reset() {
+    private void resetFrameStats() {
         fpsMeter.reset();
         outputMeter.reset();
         snapOutputFps = 0;
         snapFps = 0;
         lastFpsNs = 0;
+        updateFpsText(0);
+        updateAverageText(0);
+    }
+
+    public void reset() {
+        resetFrameStats();
         mesaRendererActive = false;
         refreshBackendRenderer(true);
     }
@@ -1786,8 +1818,8 @@ public class WinlatorHUD extends View {
     }
 
     // Prefs-only variants for when the HUD view doesn't exist yet; it reads these on creation.
-    // Metrics: back to "show everything, no dual-cell correction". The mask is written explicitly (not
-    // removed) so the pref listener sees the change. The learned current-unit keys are cleared
+    // Restore the default metrics and turn off dual-cell correction. Writing the mask makes
+    // the pref listener see the change. The learned current-unit keys are cleared
     // too (relearned on the next reads), so a reset also recovers from a wrongly learned unit.
     public static void resetSavedMetrics(Context context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()

@@ -21,11 +21,21 @@ final class FrameSpanMeter {
      * (Wine painting it, a GDI overlay) are not frames of the game and used to count on top.
      */
     private static final long DIRECT_HOLD_NS = 1_000_000_000L;
+    private static final int AVERAGE_FRAME_COUNT = 5_000;
+
+    private final int[] frameIntervalsNs;
+    private int intervalIndex, intervalCount;
+    private long intervalSumNs;
+    private boolean lastFrameDirect;
 
     private long startNs = 0;   // the frame the span starts at (not counted in it)
     private long lastNs = 0;    // the latest frame
     private int frames = 0;     // frames after startNs, up to and including lastNs
     private long lastDirectNs = 0;
+
+    FrameSpanMeter(boolean trackAverage) {
+        frameIntervalsNs = trackAverage ? new int[AVERAGE_FRAME_COUNT] : null;
+    }
 
     synchronized void add(int count, long timeNs, boolean direct) {
         if (direct) {
@@ -33,6 +43,15 @@ final class FrameSpanMeter {
         } else if (lastDirectNs != 0 && timeNs - lastDirectNs < DIRECT_HOLD_NS) {
             return;
         }
+        if (frameIntervalsNs != null && lastNs != 0) {
+            long elapsedNs = timeNs - lastNs;
+            if (elapsedNs < 0 || (direct && !lastFrameDirect)) {
+                clearAverage();
+            } else if (direct == lastFrameDirect && elapsedNs > 0 && elapsedNs < STALL_NS) {
+                addAverageIntervals(Math.max(1, count), elapsedNs);
+            }
+        }
+        lastFrameDirect = direct;
         if (startNs == 0 || timeNs < lastNs) {
             // First frame (or a clock that went back: start over from here).
             startNs = timeNs;
@@ -42,6 +61,33 @@ final class FrameSpanMeter {
         }
         frames += Math.max(1, count);
         lastNs = timeNs;
+    }
+
+    private void addAverageIntervals(int count, long elapsedNs) {
+        // X11 reports the last timestamp and frame count of a batch. Each interval in that
+        // batch contributes the batch mean so batches of different sizes are weighted by frames.
+        int intervalNs = (int) Math.max(1L, elapsedNs / count);
+        int retainedCount = Math.min(count, AVERAGE_FRAME_COUNT);
+        for (int i = 0; i < retainedCount; i++) {
+            if (intervalCount == AVERAGE_FRAME_COUNT) {
+                intervalSumNs -= frameIntervalsNs[intervalIndex];
+            } else {
+                intervalCount++;
+            }
+            frameIntervalsNs[intervalIndex] = intervalNs;
+            intervalSumNs += intervalNs;
+            intervalIndex = (intervalIndex + 1) % AVERAGE_FRAME_COUNT;
+        }
+    }
+
+    synchronized double averageFrameTimeMs() {
+        return intervalCount == 0 ? 0 : intervalSumNs / (intervalCount * 1_000_000.0);
+    }
+
+    private void clearAverage() {
+        intervalIndex = 0;
+        intervalCount = 0;
+        intervalSumNs = 0;
     }
 
     /**
@@ -70,5 +116,7 @@ final class FrameSpanMeter {
         lastNs = 0;
         frames = 0;
         lastDirectNs = 0;
+        lastFrameDirect = false;
+        clearAverage();
     }
 }

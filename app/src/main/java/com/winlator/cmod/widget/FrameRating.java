@@ -2,7 +2,6 @@ package com.winlator.cmod.widget;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.view.LayoutInflater;
 import android.graphics.drawable.Drawable;
@@ -25,11 +24,10 @@ import java.util.Locale;
 
 public class FrameRating extends FrameLayout implements Runnable {
     private Context context;
-    private long lastTime = 0;
-    private final FrameSpanMeter fpsMeter = new FrameSpanMeter();
+    private final FrameSpanMeter fpsMeter = new FrameSpanMeter(false);
     private float lastFPS = 0;
     // Output fps (real and WFG-generated frames shown), 0 while nothing is generated.
-    private volatile float outputFPS = 0;
+    private float outputFPS = 0;
     private OutputFrameSource outputSource;
     private final OutputRateMeter outputMeter = new OutputRateMeter();
     private String totalRAM = null;
@@ -45,7 +43,7 @@ public class FrameRating extends FrameLayout implements Runnable {
     private static final String KEY_SCALE = "classic_hud_scale";
     private static final String KEY_ALPHA = "classic_hud_alpha_int";
     private final SharedPreferences prefs;
-    private boolean userEnabled = false;
+    private volatile boolean userEnabled = false;
     // Row backgrounds (#33000000 in frame_rating.xml). Opacity is applied only to these so the
     // text stays fully opaque, matching the Modern HUD where hud_alpha only affects the bg paint.
     private final java.util.ArrayList<Drawable> rowBackgrounds = new java.util.ArrayList<>();
@@ -143,9 +141,19 @@ public class FrameRating extends FrameLayout implements Runnable {
     // The renderer window is gone: back to "Vulkan" and the configured driver's GPU name, like the
     // Modern HUD (the next window reports its own engine name).
     public void reset() {
+        resetFrameStats();
+        tvFPS.setText("0");
         lastKnownRenderer = null;
         refreshRendererText();
         tvGPU.setText(GPUInformation.getRenderer(graphicsDriverConfig.get("version").toString(), context));
+    }
+
+    private void resetFrameStats() {
+        removeCallbacks(this);
+        fpsMeter.reset();
+        outputMeter.reset();
+        lastFPS = 0;
+        outputFPS = 0;
     }
 
     // persist = false for live slider drags; written once when the slider is released.
@@ -204,7 +212,7 @@ public class FrameRating extends FrameLayout implements Runnable {
         userEnabled = true;
         prefs.edit().putBoolean(KEY_VIS, true).apply();
 
-        post(() -> setVisibility(View.VISIBLE));
+        update();
     }
 
     public void disableByUser() {
@@ -213,6 +221,7 @@ public class FrameRating extends FrameLayout implements Runnable {
 
     public void disableByUser(boolean savePrefs) {
         userEnabled = false;
+        resetFrameStats();
         if (savePrefs) prefs.edit().putBoolean(KEY_VIS, false).apply();
         setVisibility(View.GONE);
     }
@@ -241,27 +250,41 @@ public class FrameRating extends FrameLayout implements Runnable {
     public void update(int frames, long timeNs, boolean direct) {
         if (!userEnabled) return;
         fpsMeter.add(frames, timeNs, direct);
-        if (lastTime == 0) lastTime = SystemClock.elapsedRealtime();
-        long time = SystemClock.elapsedRealtime();
-        if (time >= lastTime + 500) {
-            float fps = fpsMeter.take(System.nanoTime(), 400_000_000L);
-            if (fps >= 0) lastFPS = fps;
-            // From one burst of presents to another, see OutputRateMeter.
-            float out = outputMeter.take(outputSource, System.nanoTime(), 400_000_000L);
-            if (out >= 0) outputFPS = out;
-            post(this);
-            lastTime = time;
+        if (getVisibility() == GONE) update();
+    }
+
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility == VISIBLE) {
+            if (getVisibility() == VISIBLE) update();
+        } else {
+            removeCallbacks(this);
         }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        removeCallbacks(this);
+        super.onDetachedFromWindow();
     }
 
     @Override
     public void run() {
         if (!userEnabled) return;
         if (getVisibility() == GONE) setVisibility(View.VISIBLE);
+        if (getWindowVisibility() != VISIBLE) return;
+        long now = System.nanoTime();
+        float fps = fpsMeter.take(now, 400_000_000L);
+        if (fps >= 0) lastFPS = fps;
+        float out = outputMeter.take(outputSource, now, 400_000_000L);
+        if (out >= 0) outputFPS = out;
         tvFPS.setText(outputFPS > 0
-                ? String.format(Locale.ENGLISH, "%.1f → %.0f", lastFPS, outputFPS)
+                ? Integer.toString(Math.round(outputFPS))
                 : String.format(Locale.ENGLISH, "%.1f", lastFPS));
         tvRAM.setText(getAvailableRAM() + " GB Used / " + totalRAM + " Total");
+        removeCallbacks(this);
+        postDelayed(this, 500L);
     }
 }
 
