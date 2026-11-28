@@ -36,9 +36,9 @@ public class WinlatorHUD extends View {
     private static final String KEY_Y = "hud_y";
     private static final String KEY_VIS = "hud_vis";
     public static final String KEY_SHOW = "hud_show";
-    private static final String KEY_SHOW_V2 = "hud_show_v2";
     private static final String KEY_SCALE = "hud_scale";
     private static final String KEY_ALPHA = "hud_alpha_int";
+    public static final int DEFAULT_ALPHA_PERCENT = 50;
     private static final String KEY_VERT = "hud_vertical";
     private static final String KEY_ALIGN_RIGHT = "hud_align_right";
     public static final String KEY_DUAL_CELL = "hud_dual_cell_correction";
@@ -53,16 +53,17 @@ public class WinlatorHUD extends View {
     public static final int SHOW_CPU_TEMP = 1 << 8;
     public static final int SHOW_BATTERY_TEMP = 1 << 9;
     public static final int SHOW_CHARGE_STATE = 1 << 10;
-    public static final int SHOW_AVERAGE = 1 << 11;
+    public static final int SHOW_FRAME_GRAPH = 1 << 12;
+    public static final int SHOW_AVG_MS = 1 << 13;
+    private static final int SHOW_FRAME_STATS = SHOW_FPS | SHOW_FRAME_GRAPH;
 
     public static final int SHOW_GPU = SHOW_GPU_USAGE;
     public static final int SHOW_CPU = SHOW_CPU_USAGE;
     public static final int SHOW_BATT = SHOW_POWER;
 
-    private static final int LEGACY_SHOW_DEFAULT = 0x6F;
     private static final int SHOW_DEFAULT = SHOW_FPS | SHOW_GPU_USAGE | SHOW_CPU_USAGE
             | SHOW_POWER | SHOW_RENDERER | SHOW_RAM | SHOW_GPU_NAME | SHOW_CPU_TEMP
-            | SHOW_BATTERY_TEMP | SHOW_CHARGE_STATE;
+            | SHOW_BATTERY_TEMP | SHOW_CHARGE_STATE | SHOW_FRAME_GRAPH;
 
     private static final int C_BG = Color.argb(180, 0, 0, 0);
     private static final int C_BORDER = Color.argb(128, 0xA0, 0xA0, 0xA0);
@@ -77,6 +78,8 @@ public class WinlatorHUD extends View {
     private static final int C_REND = Color.rgb(0xFF, 0xEA, 0x00);
     private static final int C_RAM = Color.rgb(0xB0, 0xFF, 0xB0);
     private static final int C_SEP = Color.rgb(0x60, 0x60, 0x60);
+    private static final int C_GRAPH = Color.rgb(0x00, 0xFF, 0x00);
+    private static final int C_GRAPH_BASELINE = Color.argb(128, 0x60, 0x60, 0x60);
 
     private static final int TEXT_FLAGS = Paint.ANTI_ALIAS_FLAG
             | Paint.SUBPIXEL_TEXT_FLAG | Paint.LINEAR_TEXT_FLAG;
@@ -84,6 +87,8 @@ public class WinlatorHUD extends View {
     private static final float DRAG_THRESH = 10f;
     private static final String AVG_LABEL = "AVG ";
     private static final String AVG_EMPTY = "—";
+    private static final int GRAPH_SAMPLES = 200;
+    private static final float GRAPH_MAX_MS = 50f;
 
     private static final String[] GPU_STATIC_PATHS = {
             "/sys/class/kgsl/kgsl-3d0/gpubusy",
@@ -134,6 +139,7 @@ public class WinlatorHUD extends View {
     };
 
     private float TS, TSR, PAD, CORNER;
+    private float graphWidth;
     private float textBaselineOffset, rendererBaselineOffset, separatorBaselineOffset;
 
     private final Paint pBg = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -149,11 +155,16 @@ public class WinlatorHUD extends View {
     private final Paint pRam = new Paint(TEXT_FLAGS);
     private final Paint pSep = new Paint(TEXT_FLAGS);
     private final Paint pChg = new Paint(TEXT_FLAGS);
+    private final Paint pGraph = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pGraphBaseline = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final float[] graphSamples = new float[GRAPH_SAMPLES];
+    private final float[] graphLines = new float[(GRAPH_SAMPLES - 1) * 4];
+
     private final RectF bgRect = new RectF();
 
     private float wLabelGpu, wLabelCpu, wLabelRam, wLabelPwr, wLabelTmp, wLabelFps, wSep;
     private float wVal100pct, wValCpuTemp, wValFps, wValWatt, wValTemp, wChg, wChgStandalone;
-    private float wLabelAvg, wValAvg, wDynAvg;
+    private float wLabelAvg, wValAvgMs, wDynAvg;
     private float wInnerSpace;
 
     private volatile String strGpu = "N/A", strCpuUsage = "N/A", strCpuTemp = "";
@@ -165,7 +176,7 @@ public class WinlatorHUD extends View {
     private volatile float wDynTmp, wDynFps, wDynRend, wDynGpuName;
 
     private volatile int showMask = SHOW_DEFAULT;
-    private float hudAlpha = 1f;
+    private float hudAlpha = DEFAULT_ALPHA_PERCENT / 100f;
     private volatile boolean userEnabled = false;
     private volatile boolean rendererActive = false;
     private boolean vertical = false;
@@ -179,6 +190,7 @@ public class WinlatorHUD extends View {
                 uiHandler.post(() -> {
                     if (showMask == newMask) return;
                     showMask = newMask;
+                    refreshAverageText();
                     requestRelayout();
                 });
             };
@@ -261,6 +273,7 @@ public class WinlatorHUD extends View {
 
         float density = context.getResources().getDisplayMetrics().density;
         TS = 12f * density;
+        graphWidth = 72f * density;
         TSR = 11f * density;
         PAD = 6f * density;
         CORNER = 5f * density;
@@ -274,18 +287,8 @@ public class WinlatorHUD extends View {
         detectGpuPathsOnce();
         detectGpuNameOnce();
         loadPrefs();
-        dropLegacyPowerPrefs();
         refreshBackendRenderer(false);
         setLayerType(LAYER_TYPE_HARDWARE, null);
-    }
-
-    private void dropLegacyPowerPrefs() {
-        if (prefs.contains(LEGACY_KEY_DRAIN_SIGN_BM) || prefs.contains(LEGACY_KEY_DRAIN_SIGN_SYSFS)) {
-            prefs.edit()
-                    .remove(LEGACY_KEY_DRAIN_SIGN_BM)
-                    .remove(LEGACY_KEY_DRAIN_SIGN_SYSFS)
-                    .apply();
-        }
     }
 
     private void initPaints(float density) {
@@ -302,6 +305,11 @@ public class WinlatorHUD extends View {
         pCpu.setTextSize(TS); pCpu.setTypeface(mono); pCpu.setColor(C_CPU);
         pBat.setTextSize(TS); pBat.setTypeface(mono); pBat.setColor(C_BATT);
         pTmp.setTextSize(TS); pTmp.setTypeface(mono); pTmp.setColor(C_TEMP);
+        pGraph.setColor(C_GRAPH);
+        pGraph.setStrokeWidth(1.5f * density);
+        pGraph.setStrokeCap(Paint.Cap.ROUND);
+        pGraphBaseline.setColor(C_GRAPH_BASELINE);
+        pGraphBaseline.setStrokeWidth(density);
         pFps.setTextSize(TS); pFps.setTypeface(mono); pFps.setColor(C_FPS);
         pRend.setTextSize(TSR); pRend.setTypeface(mono); pRend.setColor(C_REND);
         pRam.setTextSize(TS); pRam.setTypeface(mono); pRam.setColor(C_RAM);
@@ -330,7 +338,7 @@ public class WinlatorHUD extends View {
         wVal100pct = pVal.measureText("100%");
         wValCpuTemp = pVal.measureText("150°C");
         wValFps = pVal.measureText("9999") + 2f * density;
-        wValAvg = pVal.measureText("9999 FPS 999.9 ms");
+        wValAvgMs = pVal.measureText("999.9 ms");
         wValWatt = Math.max(pVal.measureText("+99.9W"), pVal.measureText("\u221299.9W"));
         wValTemp = pVal.measureText("150°C");
         wChg = pChg.measureText(" CHG");
@@ -812,9 +820,6 @@ public class WinlatorHUD extends View {
     // ---------- Current magnitude ----------
     // Consecutive confirming samples (stats thread only) needed to store a learned unit.
     private static final int SIGN_CONFIRM_SAMPLES = 2;
-    // Stored "draining" sign of the old direction learning. No longer used; removed on start.
-    private static final String LEGACY_KEY_DRAIN_SIGN_BM = "hud_drain_sign_bm";
-    private static final String LEGACY_KEY_DRAIN_SIGN_SYSFS = "hud_drain_sign_sysfs";
 
     /**
      * Magnitude of the battery current in A; NaN if unavailable. The direction is not taken
@@ -874,7 +879,7 @@ public class WinlatorHUD extends View {
         float outFps = outputMeter.take(outputSource, now, 250_000_000L);
         if (outFps >= 0) snapOutputFps = outFps;
         updateFpsText(snapOutputFps > 0 ? snapOutputFps : snapFps);
-        if ((showMask & SHOW_AVERAGE) != 0) updateAverageText(fpsMeter.averageFrameTimeMs());
+        refreshAverageText();
     }
 
     private void updateFpsText(float fps) {
@@ -886,14 +891,16 @@ public class WinlatorHUD extends View {
         }
     }
 
+    private void refreshAverageText() {
+        if ((showMask & SHOW_AVG_MS) != 0) updateAverageText(fpsMeter.averageFrameTimeMs());
+    }
+
     private void updateAverageText(double ms) {
-        String value = ms > 0
-                ? String.format(Locale.US, "%d FPS %.1f ms", Math.round(1000.0 / ms), ms)
-                : AVG_EMPTY;
+        String value = ms > 0 ? String.format(Locale.US, "%.1f ms", ms) : AVG_EMPTY;
         if (!value.equals(strAvg)) {
             strAvg = value;
             wDynAvg = pVal.measureText(strAvg);
-            if (wDynAvg > wValAvg) requestRelayout();
+            if (wDynAvg > wValAvgMs) requestRelayout();
         }
     }
 
@@ -1008,15 +1015,14 @@ public class WinlatorHUD extends View {
             hasGroup = true;
         }
 
-        if ((showMask & SHOW_FPS) != 0) {
+        if ((showMask & SHOW_FRAME_STATS) != 0) {
             if (hasGroup) x += drawSep(canvas, x, rowCenterY);
-            canvas.drawText("FPS ", x, baseline, pFps);
-            canvas.drawText(strFps, x + wLabelFps, baseline, pVal);
-            x += wLabelFps + wDynFps;
+            drawFrameStats(canvas, x, rowCenterY);
+            x += measureFrameStats(false);
             hasGroup = true;
         }
 
-        if ((showMask & SHOW_AVERAGE) != 0) {
+        if ((showMask & SHOW_AVG_MS) != 0) {
             if (hasGroup) x += drawSep(canvas, x, rowCenterY);
             canvas.drawText(AVG_LABEL, x, baseline, pFps);
             canvas.drawText(strAvg, x + wLabelAvg, baseline, pVal);
@@ -1109,10 +1115,67 @@ public class WinlatorHUD extends View {
             baseline += lineH;
         }
 
-        if ((showMask & SHOW_AVERAGE) != 0) {
+        if ((showMask & SHOW_FRAME_GRAPH) != 0) {
+            drawFrameGraph(canvas, PAD, baseline - textBaselineOffset);
+            baseline += lineH;
+        }
+
+        if ((showMask & SHOW_AVG_MS) != 0) {
             canvas.drawText(AVG_LABEL, PAD, baseline, pFps);
             canvas.drawText(strAvg, PAD + wLabelAvg, baseline, pVal);
         }
+    }
+
+    private float measureFrameStats(boolean reserveWidth) {
+        boolean showFps = (showMask & SHOW_FPS) != 0;
+        float width = 0f;
+        if (showFps) {
+            width = wLabelFps + (reserveWidth ? Math.max(wValFps, wDynFps) : wDynFps);
+        }
+        if ((showMask & SHOW_FRAME_GRAPH) != 0) {
+            width += (showFps ? wSep : 0f) + graphWidth;
+        }
+        return width;
+    }
+
+    private void drawFrameStats(Canvas canvas, float x, float rowCenterY) {
+        boolean showFps = (showMask & SHOW_FPS) != 0;
+        if (showFps) {
+            float baseline = rowCenterY + textBaselineOffset;
+            canvas.drawText("FPS ", x, baseline, pFps);
+            canvas.drawText(strFps, x + wLabelFps, baseline, pVal);
+            x += wLabelFps + wDynFps;
+        }
+        if ((showMask & SHOW_FRAME_GRAPH) != 0) {
+            if (showFps) x += drawSep(canvas, x, rowCenterY);
+            drawFrameGraph(canvas, x, rowCenterY);
+        }
+    }
+
+    private void drawFrameGraph(Canvas canvas, float left, float rowCenterY) {
+        float height = TS;
+        float bottom = rowCenterY + height * 0.5f;
+        canvas.drawLine(left, bottom, left + graphWidth, bottom, pGraphBaseline);
+
+        int count = fpsMeter.copyRecentFrameTimesMs(graphSamples);
+        if (count < 2) return;
+
+        // Keep the newest sample at the right edge as older frame times scroll left.
+        float step = graphWidth / (GRAPH_SAMPLES - 1);
+        float x = left + (GRAPH_SAMPLES - count) * step;
+        float y = bottom - height * Math.min(graphSamples[0] / GRAPH_MAX_MS, 1f);
+        for (int i = 1; i < count; i++) {
+            float nextX = x + step;
+            float nextY = bottom - height * Math.min(graphSamples[i] / GRAPH_MAX_MS, 1f);
+            int offset = (i - 1) * 4;
+            graphLines[offset] = x;
+            graphLines[offset + 1] = y;
+            graphLines[offset + 2] = nextX;
+            graphLines[offset + 3] = nextY;
+            x = nextX;
+            y = nextY;
+        }
+        canvas.drawLines(graphLines, 0, (count - 1) * 4, pGraph);
     }
 
     private float drawSep(Canvas canvas, float x, float rowCenterY) {
@@ -1161,11 +1224,11 @@ public class WinlatorHUD extends View {
             width += wLabelTmp + wDynTmp;
             groups++;
         }
-        if ((showMask & SHOW_FPS) != 0) {
-            width += wLabelFps + wDynFps;
+        if ((showMask & SHOW_FRAME_STATS) != 0) {
+            width += measureFrameStats(false);
             groups++;
         }
-        if ((showMask & SHOW_AVERAGE) != 0) {
+        if ((showMask & SHOW_AVG_MS) != 0) {
             width += wLabelAvg + wDynAvg;
             groups++;
         }
@@ -1217,12 +1280,12 @@ public class WinlatorHUD extends View {
             width += wLabelTmp + Math.max(wValTemp, wDynTmp);
             groups++;
         }
-        if ((showMask & SHOW_FPS) != 0) {
-            width += wLabelFps + Math.max(wValFps, wDynFps);
+        if ((showMask & SHOW_FRAME_STATS) != 0) {
+            width += measureFrameStats(true);
             groups++;
         }
-        if ((showMask & SHOW_AVERAGE) != 0) {
-            width += wLabelAvg + Math.max(wValAvg, wDynAvg);
+        if ((showMask & SHOW_AVG_MS) != 0) {
+            width += wLabelAvg + Math.max(wValAvgMs, wDynAvg);
             groups++;
         }
 
@@ -1267,7 +1330,10 @@ public class WinlatorHUD extends View {
         if ((showMask & SHOW_FPS) != 0) {
             width = Math.max(width, PAD * 2 + wLabelFps + wDynFps);
         }
-        if ((showMask & SHOW_AVERAGE) != 0) {
+        if ((showMask & SHOW_FRAME_GRAPH) != 0) {
+            width = Math.max(width, PAD * 2 + graphWidth);
+        }
+        if ((showMask & SHOW_AVG_MS) != 0) {
             width = Math.max(width, PAD * 2 + wLabelAvg + wDynAvg);
         }
         return width;
@@ -1313,12 +1379,14 @@ public class WinlatorHUD extends View {
                     PAD * 2 + wLabelTmp + Math.max(wValTemp, wDynTmp));
         }
         if ((showMask & SHOW_FPS) != 0) {
-            width = Math.max(width,
-                    PAD * 2 + wLabelFps + Math.max(wValFps, wDynFps));
+            width = Math.max(width, PAD * 2 + wLabelFps + Math.max(wValFps, wDynFps));
         }
-        if ((showMask & SHOW_AVERAGE) != 0) {
+        if ((showMask & SHOW_FRAME_GRAPH) != 0) {
+            width = Math.max(width, PAD * 2 + graphWidth);
+        }
+        if ((showMask & SHOW_AVG_MS) != 0) {
             width = Math.max(width,
-                    PAD * 2 + wLabelAvg + Math.max(wValAvg, wDynAvg));
+                    PAD * 2 + wLabelAvg + Math.max(wValAvgMs, wDynAvg));
         }
         return width;
     }
@@ -1380,7 +1448,8 @@ public class WinlatorHUD extends View {
         else if ((showMask & SHOW_CHARGE_STATE) != 0 && snapCharging) rows++;
         if ((showMask & SHOW_BATTERY_TEMP) != 0) rows++;
         if ((showMask & SHOW_FPS) != 0) rows++;
-        if ((showMask & SHOW_AVERAGE) != 0) rows++;
+        if ((showMask & SHOW_FRAME_GRAPH) != 0) rows++;
+        if ((showMask & SHOW_AVG_MS) != 0) rows++;
         return Math.max(1, rows);
     }
 
@@ -1541,7 +1610,7 @@ public class WinlatorHUD extends View {
     private void scheduleRedraw() {
         if (!redrawScheduled) {
             redrawScheduled = true;
-            uiHandler.postDelayed(redrawRunnable, 400);
+            uiHandler.postDelayed(redrawRunnable, (showMask & SHOW_FRAME_GRAPH) != 0 ? 100 : 400);
         }
     }
 
@@ -1572,30 +1641,8 @@ public class WinlatorHUD extends View {
     }
 
     private void loadPrefs() {
-        int mask;
-        if (!prefs.getBoolean(KEY_SHOW_V2, false)) {
-            if (prefs.contains(KEY_SHOW)) {
-                int legacy = prefs.getInt(KEY_SHOW, LEGACY_SHOW_DEFAULT);
-                mask = legacy;
-                if ((legacy & SHOW_GPU_USAGE) != 0) mask |= SHOW_GPU_NAME;
-                if ((legacy & SHOW_CPU_USAGE) != 0) mask |= SHOW_CPU_TEMP;
-                if ((legacy & SHOW_POWER) != 0) {
-                    mask |= SHOW_BATTERY_TEMP | SHOW_CHARGE_STATE;
-                }
-            } else {
-                mask = SHOW_DEFAULT;
-            }
-
-            prefs.edit()
-                    .putInt(KEY_SHOW, mask)
-                    .putBoolean(KEY_SHOW_V2, true)
-                    .apply();
-        } else {
-            mask = prefs.getInt(KEY_SHOW, SHOW_DEFAULT);
-        }
-
-        showMask = mask;
-        applyHudAlpha(prefs.getInt(KEY_ALPHA, 100) / 100f);
+        showMask = prefs.getInt(KEY_SHOW, SHOW_DEFAULT);
+        applyHudAlpha(prefs.getInt(KEY_ALPHA, DEFAULT_ALPHA_PERCENT) / 100f);
         vertical = prefs.getBoolean(KEY_VERT, false);
         float scale = prefs.getFloat(KEY_SCALE, 1f);
         setScaleX(scale);
@@ -1623,7 +1670,7 @@ public class WinlatorHUD extends View {
 
     public static int getSavedAlphaPercent(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        return prefs.getInt(KEY_ALPHA, 100);
+        return prefs.getInt(KEY_ALPHA, DEFAULT_ALPHA_PERCENT);
     }
 
     public static void setOptionPreference(Context context, int bit, boolean enabled) {
@@ -1777,6 +1824,7 @@ public class WinlatorHUD extends View {
         float detailOpacity = 0.5f + 0.5f * hudAlpha;
         pBorder.setAlpha(Math.round(Color.alpha(C_BORDER) * detailOpacity));
         pSep.setAlpha(Math.round(Color.alpha(C_SEP) * detailOpacity));
+        pGraphBaseline.setAlpha(Math.round(Color.alpha(C_GRAPH_BASELINE) * detailOpacity));
     }
 
     private void resetFrameStats() {
@@ -1795,8 +1843,8 @@ public class WinlatorHUD extends View {
         refreshBackendRenderer(true);
     }
 
-    // Default layout: top-left corner (16, 16), 1.0x size, full opacity, horizontal. Used by
-    // "Reset HUD Layout" in the in-game sidebar. Visibility and the chosen metrics stay as they are.
+    // Default layout: top-left corner (16, 16), 1.0x size, 50% opacity, horizontal. Used by
+    // "Reset HUD Layout" in the in-game sidebar. Visibility stays as it is.
     private static final float DEFAULT_POS = 16f;
 
     public void resetLayout() {
@@ -1811,7 +1859,7 @@ public class WinlatorHUD extends View {
             setY(DEFAULT_POS);
             setScaleX(1f);
             setScaleY(1f);
-            applyHudAlpha(1f);
+            applyHudAlpha(DEFAULT_ALPHA_PERCENT / 100f);
             vertical = false;
             requestRelayout();
         });
@@ -1827,8 +1875,6 @@ public class WinlatorHUD extends View {
                 .remove(KEY_DUAL_CELL)
                 .remove(KEY_UNIT_BM)
                 .remove(KEY_UNIT_SYSFS)
-                .remove(LEGACY_KEY_DRAIN_SIGN_BM)
-                .remove(LEGACY_KEY_DRAIN_SIGN_SYSFS)
                 .apply();
     }
     public static void resetSavedLayout(Context context) {
