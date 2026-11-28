@@ -2107,7 +2107,9 @@ public class XServerDisplayActivity extends AppCompatActivity {
         final XServerRendererView renderer = xServerView;
         final VulkanXServerView vkRenderer = renderer != null ? (VulkanXServerView) renderer : null;
 
-        int initialFpsLimit = loadFpsLimit();
+        final int panelHz = fastestPanelRefreshHz();
+        final int fpsLimitMax = panelHz > 0 ? panelHz : WfgSettings.targetMax(0);
+        int initialFpsLimit = Math.min(loadFpsLimit(), fpsLimitMax);
         if (vkRenderer != null) vkRenderer.setFpsLimit(initialFpsLimit);
 
         // FSR/Upscaler/PostFX/Sharpness prefer the per-shortcut value over the container-wide
@@ -2145,9 +2147,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
         final int wfgModeIndex = WfgSettings.modeIndexFromSavedValue(
                 readWfgInt("wfgMode", 0, Integer.MAX_VALUE));
         // The target can't usefully exceed what the panel runs at, so it is limited to that.
-        final int wfgPanelHz = fastestPanelRefreshHz();
         final int wfgTargetFps = WfgSettings.clampTarget(
-                readWfgInt("wfgTargetFps", WfgSettings.TARGET_DEFAULT, Integer.MAX_VALUE), wfgPanelHz);
+                readWfgInt("wfgTargetFps", WfgSettings.TARGET_DEFAULT, Integer.MAX_VALUE), panelHz);
         if (vkRenderer != null) {
             vkRenderer.setWfg(wfgOn, WFG_FLOW_SIDES[wfgQuality], WFG_FAST_INTERP[wfgQuality],
                     wfgTargetFps, !WfgSettings.isTarget(wfgModeIndex));
@@ -2155,6 +2156,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
         GraphicsPanelState state = new GraphicsPanelState(
                 initialFpsLimit,
+                fpsLimitMax,
                 upscalerOn,
                 upscalerModeIndex,
                 initSharp,
@@ -2165,7 +2167,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 wfgQuality,
                 wfgModeIndex,
                 wfgTargetFps,
-                wfgPanelHz,
+                panelHz,
                 gpuTurboMenuVisible,
                 gpuTurboWanted
         );
@@ -2173,8 +2175,9 @@ public class XServerDisplayActivity extends AppCompatActivity {
         GraphicsPanelCallbacks callbacks = new GraphicsPanelCallbacks() {
             @Override
             public void onFpsLimitChanged(int fps) {
-                saveFpsLimit(fps);
-                if (vkRenderer != null) vkRenderer.setFpsLimit(fps);
+                int limit = Math.max(0, Math.min(fps, fpsLimitMax));
+                saveFpsLimit(limit);
+                if (vkRenderer != null) vkRenderer.setFpsLimit(limit);
             }
 
             @Override
@@ -2247,7 +2250,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
             @Override
             public void onWfgChanged(boolean enabled, int qualityIndex, int modeIndex, int targetFps) {
                 int q = Math.max(0, Math.min(WFG_FLOW_SIDES.length - 1, qualityIndex));
-                int t = WfgSettings.clampTarget(targetFps, wfgPanelHz);
+                int t = WfgSettings.clampTarget(targetFps, panelHz);
                 if (vkRenderer != null) {
                     vkRenderer.setWfg(enabled, WFG_FLOW_SIDES[q], WFG_FAST_INTERP[q], t,
                             !WfgSettings.isTarget(modeIndex));

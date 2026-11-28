@@ -34,6 +34,7 @@ import kotlin.math.roundToInt
 // 12-entry ReShade list) so Java's existing mapping tables can be reused unchanged.
 data class GraphicsPanelState(
     val fpsLimit: Int,
+    val fpsLimitMax: Int,
     val upscalerEnabled: Boolean,
     val upscalerModeIndex: Int,
     val sharpnessPercent: Int,
@@ -139,15 +140,8 @@ object WfgSettings {
         if (fps <= TARGET_PANEL) TARGET_PANEL else fps.coerceIn(TARGET_MIN, targetMax(panelHz))
 }
 
-// FPS Limit slider: position 0 = Off, positions 1..24 = 5..120 FPS in 5 FPS steps, position 25
-// ("Custom") shows a numeric field for any other value (e.g. 40, 72, 144). 0 is what
-// VulkanXServerView / PresentExtension treat as "no limit".
 private const val FPS_STEP = 5
-private const val FPS_SLIDER_MAX_FPS = 120
-private const val FPS_CUSTOM_POSITION = FPS_SLIDER_MAX_FPS / FPS_STEP + 1
 private const val FPS_CUSTOM_DEFAULT = 144
-// Same ceiling VulkanXServerView.setFpsLimit() clamps to.
-private const val FPS_CUSTOM_MAX = 1000
 
 @Composable
 private fun GraphicsSidebarPanel(
@@ -208,6 +202,7 @@ private fun GraphicsSidebarPanel(
 
         FpsLimiterCard(
             initialFps = state.fpsLimit,
+            maxFps = state.fpsLimitMax,
             onFpsChanged = callbacks::onFpsLimitChanged
         )
 
@@ -384,29 +379,35 @@ private fun GraphicsSidebarPanel(
 @Composable
 private fun FpsLimiterCard(
     initialFps: Int,
+    maxFps: Int,
     onFpsChanged: (Int) -> Unit
 ) {
+    // The last preset is the panel's maximum, including rates such as 144 Hz.
+    val maxPresetPosition = (maxFps - 1) / FPS_STEP + 1
+    val customPosition = maxPresetPosition + 1
     val initialPosition = when {
         initialFps <= 0 -> 0
-        initialFps > FPS_SLIDER_MAX_FPS || initialFps % FPS_STEP != 0 -> FPS_CUSTOM_POSITION
+        initialFps == maxFps -> maxPresetPosition
+        initialFps % FPS_STEP != 0 -> customPosition
         else -> initialFps / FPS_STEP
     }
     var position by remember { mutableStateOf(initialPosition) }
     var customText by remember {
-        mutableStateOf(if (initialPosition == FPS_CUSTOM_POSITION && initialFps > 0) initialFps.toString() else "")
+        mutableStateOf(if (initialPosition == customPosition) initialFps.toString() else "")
     }
     // Last value handed to onFpsChanged, so the same limit isn't re-saved (shortcut.saveData()
     // writes to disk) on every slider release or keystroke that doesn't change it.
     var applied by remember { mutableStateOf(initialFps.coerceAtLeast(0)) }
     val focusManager = LocalFocusManager.current
 
-    fun customValue(): Int? = customText.toIntOrNull()?.takeIf { it > 0 }?.coerceAtMost(FPS_CUSTOM_MAX)
+    fun presetLimit() = minOf(position * FPS_STEP, maxFps)
+    fun customValue(): Int? = customText.toIntOrNull()?.takeIf { it > 0 }?.coerceAtMost(maxFps)
 
     // null = nothing valid to apply yet (Custom selected with an empty field): keep the
     // current limit instead of silently jumping to some default.
     fun chosenLimit(): Int? = when {
         position <= 0 -> 0
-        position < FPS_CUSTOM_POSITION -> position * FPS_STEP
+        position < customPosition -> presetLimit()
         else -> customValue()
     }
 
@@ -429,22 +430,20 @@ private fun FpsLimiterCard(
             label = uiStr(R.string.ui_fps_limit),
             valueText = when {
                 position <= 0 -> uiStr(R.string.ui_off)
-                position >= FPS_CUSTOM_POSITION -> uiStr(R.string.ui_custom)
-                else -> "${position * FPS_STEP} FPS"
+                position == customPosition -> uiStr(R.string.ui_custom)
+                else -> "${presetLimit()} FPS"
             },
             value = position.toFloat(),
             onValueChange = {
-                position = it.roundToInt().coerceIn(0, FPS_CUSTOM_POSITION)
-                // Custom starts at 144 so dragging into it never shows an empty field; the value
-                // is applied when the slider is released, so what's shown is what's in effect.
-                if (position >= FPS_CUSTOM_POSITION && customText.isEmpty()) {
-                    customText = FPS_CUSTOM_DEFAULT.toString()
+                position = it.roundToInt().coerceIn(0, customPosition)
+                if (position == customPosition && customText.isEmpty()) {
+                    customText = minOf(FPS_CUSTOM_DEFAULT, maxFps).toString()
                 }
             },
             onValueChangeFinished = { apply() },
-            valueRange = 0f..FPS_CUSTOM_POSITION.toFloat()
+            valueRange = 0f..customPosition.toFloat()
         )
-        RevealSection(visible = position >= FPS_CUSTOM_POSITION) {
+        RevealSection(visible = position == customPosition) {
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 value = customText,
@@ -462,8 +461,7 @@ private fun FpsLimiterCard(
                         val wasActive = SidebarTextInputFocus.active
                         SidebarTextInputFocus.active = focus.isFocused
                         if (wasActive && !focus.isFocused) {
-                            // Done, tap elsewhere, or drawer closed: normalize (e.g. 5000 -> 1000)
-                            // and apply once.
+                            // Normalize and apply once when the field loses focus.
                             customValue()?.let { customText = it.toString() }
                             apply()
                         }
