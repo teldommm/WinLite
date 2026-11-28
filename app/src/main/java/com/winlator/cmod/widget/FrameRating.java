@@ -91,7 +91,7 @@ public class FrameRating extends FrameLayout implements Runnable {
         float scale = prefs.getFloat(KEY_SCALE, 1f);
         setScaleX(scale);
         setScaleY(scale);
-        applyBackgroundAlpha(prefs.getInt(KEY_ALPHA, WinlatorHUD.DEFAULT_ALPHA_PERCENT) / 100f);
+        applyBackgroundAlpha(prefs.getInt(KEY_ALPHA, 100) / 100f);
     }
 
     private String getTotalRAM() {
@@ -169,12 +169,12 @@ public class FrameRating extends FrameLayout implements Runnable {
         if (persist) prefs.edit().putInt(KEY_ALPHA, Math.round(clamped * 100f)).apply();
     }
 
-    /** "Reset HUD Layout": natural size, 50% opacity. Visibility and the shown rows are untouched. */
+    /** "Reset HUD Layout": natural size, fully opaque. Visibility and the shown rows are untouched. */
     public void resetLayout() {
         resetSavedLayout(context);
         setScaleX(1f);
         setScaleY(1f);
-        applyBackgroundAlpha(WinlatorHUD.DEFAULT_ALPHA_PERCENT / 100f);
+        applyBackgroundAlpha(1f);
     }
 
     // ColorDrawable.setAlpha modulates the XML color's own alpha, so 1.0 keeps the original #33.
@@ -197,7 +197,7 @@ public class FrameRating extends FrameLayout implements Runnable {
     }
 
     public static int getSavedAlphaPercent(Context context) {
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_ALPHA, WinlatorHUD.DEFAULT_ALPHA_PERCENT);
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_ALPHA, 100);
     }
 
     public boolean hasSavedPref() {

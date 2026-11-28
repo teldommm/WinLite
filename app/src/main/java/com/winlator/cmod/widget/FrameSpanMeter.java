@@ -84,15 +84,6 @@ final class FrameSpanMeter {
         return intervalCount == 0 ? 0 : intervalSumNs / (intervalCount * 1_000_000.0);
     }
 
-    synchronized int copyRecentFrameTimesMs(float[] destination) {
-        int count = Math.min(intervalCount, destination.length);
-        int start = (intervalIndex - count + AVERAGE_FRAME_COUNT) % AVERAGE_FRAME_COUNT;
-        for (int i = 0; i < count; i++) {
-            destination[i] = frameIntervalsNs[(start + i) % AVERAGE_FRAME_COUNT] / 1_000_000f;
-        }
-        return count;
-    }
-
     private void clearAverage() {
         intervalIndex = 0;
         intervalCount = 0;
