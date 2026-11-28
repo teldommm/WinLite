@@ -89,7 +89,7 @@ public class WinlatorHUD extends View {
     private static final String AVG_EMPTY = "—";
     private static final int GRAPH_SAMPLES = 40;
     private static final int GRAPH_MIN_FPS = 30;
-    private static final int GRAPH_MAX_FPS = 165;
+    private static final int GRAPH_MAX_FPS = 120;
     private static final double GRAPH_LOG_SPAN = Math.log((double) GRAPH_MAX_FPS / GRAPH_MIN_FPS);
     private static final long GRAPH_GAP_NS = 1_000_000_000L;
 
