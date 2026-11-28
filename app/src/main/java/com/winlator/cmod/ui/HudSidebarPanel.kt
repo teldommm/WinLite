@@ -68,9 +68,9 @@ object HudSidebarPanelHost {
 private val HUD_STYLE_LABELS = listOf("Classic", "Modern")
 
 // Slider positions for the default HUD layout (WinlatorHUD / FrameRating .resetLayout): size 50% =
-// 1.0x, opacity 100%.
+// 1.0x.
 private const val HUD_DEFAULT_SCALE_PERCENT = 50f
-private const val HUD_DEFAULT_ALPHA_PERCENT = 100f
+private val HUD_DEFAULT_ALPHA_PERCENT = WinlatorHUD.DEFAULT_ALPHA_PERCENT.toFloat()
 
 @Composable
 private fun HudSidebarPanel(state: HudPanelState, callbacks: HudPanelCallbacks) {
@@ -161,7 +161,7 @@ private fun HudSidebarPanel(state: HudPanelState, callbacks: HudPanelCallbacks) 
                 )
             }
 
-            // Puts the current style's HUD back to its defaults: 1.0x size and full opacity for
+            // Puts the current style's HUD back to its defaults: 1.0x size and 50% opacity for
             // both. For Modern, also restore the top-left corner, horizontal layout, default metrics and
             // dual-cell correction off. Doesn't change whether the HUD is on.
             SidebarGap()
@@ -192,11 +192,11 @@ private fun HudSidebarPanel(state: HudPanelState, callbacks: HudPanelCallbacks) 
 private fun HudMetricsGrid() {
     val context = LocalContext.current
     MetricCheckboxRow(context, "FPS", WinlatorHUD.SHOW_FPS, uiStr(R.string.ui_renderer), WinlatorHUD.SHOW_RENDERER)
+    MetricCheckboxRow(context, "AVG ms", WinlatorHUD.SHOW_AVG_MS, "Frame Graph", WinlatorHUD.SHOW_FRAME_GRAPH)
     MetricCheckboxRow(context, uiStr(R.string.ui_gpu_usage), WinlatorHUD.SHOW_GPU_USAGE, uiStr(R.string.ui_gpu_name), WinlatorHUD.SHOW_GPU_NAME)
     MetricCheckboxRow(context, uiStr(R.string.ui_cpu_usage), WinlatorHUD.SHOW_CPU_USAGE, uiStr(R.string.ui_cpu_temp), WinlatorHUD.SHOW_CPU_TEMP)
     MetricCheckboxRow(context, "RAM", WinlatorHUD.SHOW_RAM, uiStr(R.string.ui_power), WinlatorHUD.SHOW_POWER)
     MetricCheckboxRow(context, uiStr(R.string.ui_battery_temp), WinlatorHUD.SHOW_BATTERY_TEMP, uiStr(R.string.ui_charge_state), WinlatorHUD.SHOW_CHARGE_STATE)
-    MetricCheckbox(context, "AVG", WinlatorHUD.SHOW_AVERAGE, Modifier.fillMaxWidth(0.5f))
     Spacer(Modifier.height(6.dp))
     DualCellRow(context)
 }
