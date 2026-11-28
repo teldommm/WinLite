@@ -95,6 +95,7 @@ public class ControlElement {
     private Bitmap customIconBitmap = null;
     private int currentPointerId = -1;
     private final Rect boundingBox = new Rect();
+    private final RectF buttonEdgeBounds = new RectF();
     private boolean[] states = new boolean[4];
     private boolean boundingBoxNeedsUpdate = true;
     private String text = "";
@@ -751,16 +752,28 @@ public class ControlElement {
     private void drawSurfaceRoundRect(Canvas canvas, float left, float top, float right, float bottom,
                                       float radius, int accent, boolean active) {
         Paint paint = inputControlsView.getPaint();
-        setupPaint(paint, Paint.Style.FILL, getSurfaceFill(accent, active), 0);
+        int fill = getSurfaceFill(accent, active);
+        setupPaint(paint, Paint.Style.FILL, fill, 0);
         canvas.drawRoundRect(left, top, right, bottom, radius, radius, paint);
+        if (type == Type.BUTTON || type == Type.D_PAD) {
+            buttonEdgeBounds.set(left, top, right, bottom);
+            ButtonEdgeGradient.draw(canvas, paint, buttonEdgeBounds, radius, fill,
+                    withAlpha(fill, ButtonEdgeGradient.EDGE_ALPHA) >>> 24);
+        }
         setupPaint(paint, Paint.Style.STROKE, getSurfaceOutline(accent, active), getOutlineWidth());
         canvas.drawRoundRect(left, top, right, bottom, radius, radius, paint);
     }
 
     private void drawSurfaceCircle(Canvas canvas, float cx, float cy, float radius, int accent, boolean active) {
         Paint paint = inputControlsView.getPaint();
-        setupPaint(paint, Paint.Style.FILL, getSurfaceFill(accent, active), 0);
+        int fill = getSurfaceFill(accent, active);
+        setupPaint(paint, Paint.Style.FILL, fill, 0);
         canvas.drawCircle(cx, cy, radius, paint);
+        if (type == Type.BUTTON) {
+            buttonEdgeBounds.set(cx - radius, cy - radius, cx + radius, cy + radius);
+            ButtonEdgeGradient.draw(canvas, paint, buttonEdgeBounds, radius, fill,
+                    withAlpha(fill, ButtonEdgeGradient.EDGE_ALPHA) >>> 24);
+        }
         setupPaint(paint, Paint.Style.STROKE, getSurfaceOutline(accent, active), getOutlineWidth());
         canvas.drawCircle(cx, cy, radius, paint);
     }
