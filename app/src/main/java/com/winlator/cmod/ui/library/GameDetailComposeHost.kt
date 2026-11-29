@@ -647,12 +647,14 @@ internal class StatEntry(val icon: ImageVector, val label: String, val value: St
 
 private val SIZE_VALUE_MIN_WIDTH = 60.dp
 
-// The chips of the game page. Until the numbers are read (stats.loaded) every value is a dash, so the
-// chips can be drawn from the very first frame instead of appearing after the read.
+// Keep all four chips visible while stats load and until the first recorded launch.
 @Composable
 internal fun detailStatEntries(stats: GameStats): List<StatEntry> {
     val entries = rememberStatEntries(stats, always = true)
-    return if (stats.loaded) entries else remember(entries) { entries.map { StatEntry(it.icon, it.label, "\u2014", it.minValueWidth) } }
+    val hasPlayed = stats.lastPlayedMillis > 0L || stats.playCount > 0 || stats.playtimeMillis > 0L
+    return if (stats.loaded && hasPlayed) entries else remember(entries) {
+        entries.map { StatEntry(it.icon, it.label, "\u2014", it.minValueWidth) }
+    }
 }
 
 @Composable
