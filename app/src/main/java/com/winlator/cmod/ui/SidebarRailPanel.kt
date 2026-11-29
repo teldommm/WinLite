@@ -161,10 +161,7 @@ internal fun SidebarRail(
 ) {
     BoxWithConstraints(
         modifier = modifier
-            // Same translucent surface token every card/container in the app already
-            // uses — composited over the panel's #151515 background this renders as
-            // #1F1F1E, matching the rest of the UI without a dedicated color.
-            .background(MaterialTheme.colorScheme.surface)
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.28f))
     ) {
         val metrics = railMetrics(maxHeight, items.size + 1, constraints.hasBoundedHeight)
         // One highlight for the whole rail: it slides from the section you leave to the one you

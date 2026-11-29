@@ -178,31 +178,23 @@ internal fun destructiveFor(theme: WinlatorThemeType): Color = DestructiveRed
 @Composable
 fun destructiveColor(): Color = destructiveFor(WinlatorThemeManager.currentTheme())
 
-// Sidebar's bordered cards/rows (FPS Limit, Enable HUD, ReShade, TaskManager rows, etc.
-// — anything using the PanelCard/PanelActionRow/MetricCard/ProcessRow/ScreenPanelRow
-// shape) and the rail's selected-item highlight reuse the Black theme's own
-// surfaceVariant token (#313130) instead of colorScheme.surface/primaryContainer, per
-// request — no new color introduced. Alpha is knocked back to the same ~90% every other
-// translucent sidebar surface uses (colorScheme.surface itself), restoring the
-// translucency this had before it was briefly made fully opaque. White/AMOLED keep
-// colorScheme.surface as before (already translucent on its own).
+// These cards sit on top of the sidebar backdrop, so keep the second layer faint.
 @Composable
-fun sidebarCardFillColor(): Color =
-    if (WinlatorThemeManager.currentTheme() == WinlatorThemeType.BLACK) {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f)
-    } else {
-        MaterialTheme.colorScheme.surface
+fun sidebarCardFillColor(): Color {
+    val colors = MaterialTheme.colorScheme
+    return when (WinlatorThemeManager.currentTheme()) {
+        WinlatorThemeType.WHITE -> colors.surface.copy(alpha = 0.22f)
+        WinlatorThemeType.BLACK -> colors.surfaceVariant.copy(alpha = 0.22f)
+        WinlatorThemeType.AMOLED -> colors.surface.copy(alpha = 0.12f)
     }
+}
 
-// Highlight for the in-game sidebar rail (selected section, the Pause / Exit cell). Dark keeps
-// its card fill. White and AMOLED used colorScheme.surface for that fill, which is the very
-// colour the rail itself is painted with, so the selection was invisible there. They now get a
-// neutral onSurface tint instead: a light grey on White, a dark grey on AMOLED.
+// The selected section and session control need a stronger fill than content cards.
 @Composable
 fun sidebarRailHighlightColor(): Color = when (WinlatorThemeManager.currentTheme()) {
-    WinlatorThemeType.BLACK -> sidebarCardFillColor()
+    WinlatorThemeType.BLACK -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f)
     WinlatorThemeType.WHITE -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
-    else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+    WinlatorThemeType.AMOLED -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
 }
 
 // One border and one divider color for the whole app (borders used to be drawn at nine

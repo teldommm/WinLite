@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -86,17 +87,19 @@ object IngameSidebarHost {
         composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
         composeView.setContent {
             WinZOverlayTheme {
-                IngameSidebar(controller, railItems, railCallbacks)
+                val colors = MaterialTheme.colorScheme
+                // Captions and inactive icons need more contrast over the game.
+                val secondaryForeground = lerp(colors.onSurfaceVariant, colors.onSurface, 0.4f)
+                MaterialTheme(colorScheme = colors.copy(onSurfaceVariant = secondaryForeground)) {
+                    IngameSidebar(controller, railItems, railCallbacks)
+                }
             }
         }
         return controller
     }
 }
 
-// Outer card fill — the values the IngameSidebarTheme_* overlay used to feed
-// sidebar_panel_bg, expressed in WinZTheme terms: Black = its #151515 background at ~90%
-// (#E6151515), White/AMOLED = their own translucent surface (#E6FFFFFF / #E6050505).
-// The outline was ingameSidebarOutline, which already equalled outlineVariant in all three.
+// Floating surface also used by the controls editor and magnifier.
 @Composable
 internal fun sidebarPanelColor(): Color =
     if (WinlatorThemeManager.currentTheme() == WinlatorThemeType.BLACK) {
@@ -114,6 +117,11 @@ private fun IngameSidebar(
     val shape = MaterialTheme.shapes.extraLarge // 22dp, same as sidebar_panel_bg
     val scrollStates = remember { HashMap<Int, ScrollState>() }
     val slideOffsetPx = with(LocalDensity.current) { 8.dp.roundToPx() }
+    val backdropOpacity = when (WinlatorThemeManager.currentTheme()) {
+        WinlatorThemeType.WHITE -> 0.84f
+        WinlatorThemeType.BLACK -> 0.62f
+        WinlatorThemeType.AMOLED -> 0.82f
+    }
 
     // Margins match the old IngameSidebarCard (start 6 / top 10 / end 10 / bottom 10).
     Box(
@@ -131,7 +139,7 @@ private fun IngameSidebar(
                 // of the rail (between/below the buttons) have none, so the touch fell through the
                 // DrawerLayout to the game's TouchpadView behind it (cursor moved, game got clicks).
                 .pointerInput(Unit) { }
-                .background(sidebarPanelColor())
+                .background(sidebarPanelColor().copy(alpha = backdropOpacity))
                 .border(BorderStroke(1.dp, hairlineColor()), shape)
         ) {
             SidebarRail(
