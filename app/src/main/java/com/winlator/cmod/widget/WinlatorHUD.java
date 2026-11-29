@@ -235,6 +235,7 @@ public class WinlatorHUD extends View {
 
     private float touchX, touchY, startX, startY;
     private boolean dragging = false;
+    private float requestedScale = 1f;
 
     // Horizontal content fills the view. Vertical content can be narrower than its reserved
     // width, so it hugs the edge on its side of the screen.
@@ -1480,7 +1481,11 @@ public class WinlatorHUD extends View {
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         // Keep the right edge anchored when a right-aligned HUD is resized.
-        if (alignRight && oldw > 0 && w != oldw) setX(getX() - (w - oldw) * getScaleX());
+        if (alignRight && oldw > 0 && w != oldw && getParent() instanceof View) {
+            View parent = (View) getParent();
+            float scale = fitScale(requestedScale, w, h, parent.getWidth(), parent.getHeight());
+            setX(getX() + oldw * getScaleX() - w * scale);
+        }
     }
 
     @Override
@@ -1629,23 +1634,28 @@ public class WinlatorHUD extends View {
                 .apply();
     }
 
-    // Keeps the (scaled) HUD fully on screen. Runs on drag, on (re)layout of the HUD or its
-    // parent (rotation, resolution change) and after a size change; a saved position that is
-    // off screen is pulled back and, when persist is set, re-saved.
+    static float fitScale(float requested, int width, int height, int availableWidth, int availableHeight) {
+        if (width <= 0 || height <= 0 || availableWidth <= 0 || availableHeight <= 0) return requested;
+        return Math.min(requested, Math.min((float) availableWidth / width, (float) availableHeight / height));
+    }
+
+    // Fit the reserved box for a stable scale, then constrain the position of the visible panel.
     private void clampToParent(boolean persist) {
         if (!(getParent() instanceof View)) return;
         View parent = (View) getParent();
         int pw = parent.getWidth();
         int ph = parent.getHeight();
         if (pw <= 0 || ph <= 0 || getWidth() <= 0 || getHeight() <= 0) return;
+        float s = fitScale(requestedScale, getWidth(), getHeight(), pw, ph);
+        setScaleX(s);
+        setScaleY(s);
         updateAlignment(pw);
         // Clamp the visible part, not the reserved box: the box may stick out past a screen edge
         // on the side the content doesn't hug.
-        float s = getScaleX();
         float offset = visibleOffset() * s;
         float minX = -offset;
         float maxX = Math.max(minX, pw - offset - visibleWidth() * s);
-        float maxY = Math.max(0f, ph - getHeight() * getScaleY());
+        float maxY = Math.max(0f, ph - getHeight() * s);
         float x = Math.max(minX, Math.min(maxX, getX()));
         float y = Math.max(0f, Math.min(maxY, getY()));
         if (x != getX() || y != getY()) {
@@ -1658,7 +1668,7 @@ public class WinlatorHUD extends View {
     @Override
     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
         super.onLayout(changed, left, top, right, bottom);
-        if (changed) clampToParent(false);
+        clampToParent(false);
     }
 
     private void scheduleRedraw() {
@@ -1698,9 +1708,7 @@ public class WinlatorHUD extends View {
         showMask = prefs.getInt(KEY_SHOW, SHOW_DEFAULT);
         applyHudAlpha(prefs.getInt(KEY_ALPHA, DEFAULT_ALPHA_PERCENT) / 100f);
         vertical = prefs.getBoolean(KEY_VERT, false);
-        float scale = prefs.getFloat(KEY_SCALE, 1f);
-        setScaleX(scale);
-        setScaleY(scale);
+        requestedScale = prefs.getFloat(KEY_SCALE, 1f);
         alignRight = prefs.getBoolean(KEY_ALIGN_RIGHT, false);
         setX(prefs.getFloat(KEY_X, DEFAULT_POS));
         setY(prefs.getFloat(KEY_Y, DEFAULT_POS));
@@ -1856,8 +1864,7 @@ public class WinlatorHUD extends View {
     // persist = false for live slider drags: only the view changes, SharedPreferences are
     // written once when the slider is released instead of on every drag tick.
     public void setHudScale(float scale, boolean persist) {
-        setScaleX(scale);
-        setScaleY(scale);
+        requestedScale = scale;
         clampToParent(persist);
         if (persist) prefs.edit().putFloat(KEY_SCALE, scale).apply();
     }
@@ -1912,8 +1919,7 @@ public class WinlatorHUD extends View {
             alignRight = false;
             setX(DEFAULT_POS);
             setY(DEFAULT_POS);
-            setScaleX(1f);
-            setScaleY(1f);
+            requestedScale = 1f;
             applyHudAlpha(DEFAULT_ALPHA_PERCENT / 100f);
             vertical = false;
             requestRelayout();

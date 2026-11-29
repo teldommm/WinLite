@@ -695,17 +695,26 @@ public class ControlElement {
     private static final int DARK_SURFACE = 0xff2d2f31;
     private static final int PRESSED_SURFACE = 0xffc6c9cc;
     private static final int SOFT_OUTLINE = 0xffb8b5b0;
+    private static final int INNER_HIGHLIGHT = 0xffdcdde0;
     private static final int PRESSED_HALO = 0xffe6e3de;
     private static final int STICK_THUMB_OUTLINE = 0xffe2dcd2;
     private static final int DEFAULT_ACCENT = 0xffffffff;
     private static final int SURFACE_ALPHA = 66;
+    private static final int SOFT_SURFACE_ALPHA = 36;
     private static final int OUTLINE_ALPHA = 48;
     private static final int PRESSED_SURFACE_ALPHA = 74;
+    private static final int SOFT_PRESSED_SURFACE_ALPHA = 28;
     private static final int PRESSED_OUTLINE_ALPHA = 78;
+    private static final int SOFT_PRESSED_OUTLINE_ALPHA = 65;
+    private static final int INNER_HIGHLIGHT_ALPHA = 20;
+    private static final int PRESSED_INNER_HIGHLIGHT_ALPHA = 55;
     private static final int PRESSED_HALO_ALPHA = 48;
+    private static final int SOFT_PRESSED_HALO_ALPHA = 11;
     private static final float PRESSED_HALO_SIGMA_RATIO = 0.16f;
     private static final int STICK_THUMB_ALPHA = 88;
     private static final int STICK_THUMB_OUTLINE_ALPHA = 68;
+    private static final int STICK_HELD_BASE_HIGHLIGHT_ALPHA = 38;
+    private static final int STICK_HELD_THUMB_HIGHLIGHT_ALPHA = 16;
     private static final float STICK_THUMB_RADIUS_RATIO = 0.54f;
     private static final Typeface LABEL_TYPEFACE = Typeface.create("sans-serif", Typeface.BOLD);
 
@@ -770,11 +779,17 @@ public class ControlElement {
         return Math.max(1f, inputControlsView.getSnappingSize() * 0.10f);
     }
 
+    private boolean usesSoftSurface() {
+        return type == Type.BUTTON || type == Type.D_PAD || type == Type.STICK;
+    }
+
     private int getSurfaceFill(int accent, int fillColor, boolean active) {
-        if (active) {
-            return withAlpha(tintSurface(PRESSED_SURFACE, accent, fillColor, 0.35f), PRESSED_SURFACE_ALPHA);
+        boolean soft = usesSoftSurface();
+        if (active && type != Type.STICK) {
+            int alpha = soft ? SOFT_PRESSED_SURFACE_ALPHA : PRESSED_SURFACE_ALPHA;
+            return withAlpha(tintSurface(PRESSED_SURFACE, accent, fillColor, 0.35f), alpha);
         }
-        return withAlpha(fillColor != 0 ? fillColor : DARK_SURFACE, SURFACE_ALPHA);
+        return withAlpha(fillColor != 0 ? fillColor : DARK_SURFACE, soft ? SOFT_SURFACE_ALPHA : SURFACE_ALPHA);
     }
 
     private static int tintSurface(int base, int legacyAccent, int fillColor, float strength) {
@@ -783,16 +798,27 @@ public class ControlElement {
     }
 
     private int getSurfaceOutline(int accent, int fillColor, boolean active) {
-        return withAlpha(tintSurface(SOFT_OUTLINE, accent, fillColor, 0.55f),
-                active ? PRESSED_OUTLINE_ALPHA : OUTLINE_ALPHA);
+        int pressedAlpha = usesSoftSurface() ? SOFT_PRESSED_OUTLINE_ALPHA : PRESSED_OUTLINE_ALPHA;
+        return withAlpha(tintSurface(SOFT_OUTLINE, accent, fillColor, 0.55f), active ? pressedAlpha : OUTLINE_ALPHA);
     }
 
     private void drawPressedHalo(Canvas canvas, Paint paint, float radius, int accent, int fillColor, boolean active) {
-        if (!active || currentPointerId == -1 || inputControlsView.isEditMode()) return;
+        if (!active || type == Type.STICK || currentPointerId == -1 || inputControlsView.isEditMode()) return;
 
         float sigma = inputControlsView.getSnappingSize() * PRESSED_HALO_SIGMA_RATIO;
-        int color = withAlpha(tintSurface(PRESSED_HALO, accent, fillColor, 0.55f), PRESSED_HALO_ALPHA);
+        int alpha = usesSoftSurface() ? SOFT_PRESSED_HALO_ALPHA : PRESSED_HALO_ALPHA;
+        int color = withAlpha(tintSurface(PRESSED_HALO, accent, fillColor, 0.55f), alpha);
         ButtonEdgeGradient.drawPressedHalo(canvas, paint, surfaceBounds, radius, sigma, color);
+    }
+
+    private void drawSurfaceHighlight(Canvas canvas, Paint paint, float radius, int accent, int fillColor,
+                                      boolean active) {
+        if (!usesSoftSurface()) return;
+
+        int pressedAlpha = type == Type.STICK ? STICK_HELD_BASE_HIGHLIGHT_ALPHA : PRESSED_INNER_HIGHLIGHT_ALPHA;
+        int color = withAlpha(tintSurface(INNER_HIGHLIGHT, accent, fillColor, 0.55f),
+                active ? pressedAlpha : INNER_HIGHLIGHT_ALPHA);
+        ButtonEdgeGradient.drawInnerHighlight(canvas, paint, surfaceBounds, radius, color);
     }
 
     private void drawSurfaceRoundRect(Canvas canvas, float left, float top, float right, float bottom,
@@ -803,10 +829,7 @@ public class ControlElement {
         surfaceBounds.set(left, top, right, bottom);
         drawPressedHalo(canvas, paint, radius, accent, fillColor, active);
         canvas.drawRoundRect(left, top, right, bottom, radius, radius, paint);
-        if (type == Type.BUTTON || type == Type.D_PAD) {
-            ButtonEdgeGradient.draw(canvas, paint, surfaceBounds, radius, fill,
-                    withAlpha(fill, ButtonEdgeGradient.EDGE_ALPHA) >>> 24);
-        }
+        drawSurfaceHighlight(canvas, paint, radius, accent, fillColor, active);
         setupPaint(paint, Paint.Style.STROKE, getSurfaceOutline(accent, fillColor, active), getOutlineWidth());
         canvas.drawRoundRect(left, top, right, bottom, radius, radius, paint);
     }
@@ -818,10 +841,7 @@ public class ControlElement {
         surfaceBounds.set(cx - radius, cy - radius, cx + radius, cy + radius);
         drawPressedHalo(canvas, paint, radius, accent, fillColor, active);
         canvas.drawCircle(cx, cy, radius, paint);
-        if (type == Type.BUTTON) {
-            ButtonEdgeGradient.draw(canvas, paint, surfaceBounds, radius, fill,
-                    withAlpha(fill, ButtonEdgeGradient.EDGE_ALPHA) >>> 24);
-        }
+        drawSurfaceHighlight(canvas, paint, radius, accent, fillColor, active);
         setupPaint(paint, Paint.Style.STROKE, getSurfaceOutline(accent, fillColor, active), getOutlineWidth());
         canvas.drawCircle(cx, cy, radius, paint);
     }
@@ -1006,6 +1026,13 @@ public class ControlElement {
                 setupPaint(paint, Paint.Style.FILL,
                         withAlpha(tintSurface(0xffffffff, accent, 0.35f), STICK_THUMB_ALPHA), 0);
                 canvas.drawCircle(thumbstickX, thumbstickY, thumbRadius, paint);
+                if (held) {
+                    surfaceBounds.set(thumbstickX - thumbRadius, thumbstickY - thumbRadius,
+                            thumbstickX + thumbRadius, thumbstickY + thumbRadius);
+                    int highlight = withAlpha(tintSurface(INNER_HIGHLIGHT, accent, 0.35f),
+                            STICK_HELD_THUMB_HIGHLIGHT_ALPHA);
+                    ButtonEdgeGradient.drawInnerHighlight(canvas, paint, surfaceBounds, thumbRadius, highlight);
+                }
                 setupPaint(paint, Paint.Style.STROKE,
                         withAlpha(tintSurface(STICK_THUMB_OUTLINE, accent, 0.55f), STICK_THUMB_OUTLINE_ALPHA),
                         getOutlineWidth());

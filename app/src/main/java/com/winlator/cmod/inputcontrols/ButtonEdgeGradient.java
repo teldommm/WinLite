@@ -9,7 +9,6 @@ import android.graphics.RectF;
 import android.util.LruCache;
 
 final class ButtonEdgeGradient {
-    static final int EDGE_ALPHA = 18;
     private static final int MAX_MASK_DIMENSION = 256;
     private static final int GEOMETRY_PRECISION = 16;
     private static final LruCache<Geometry, Bitmap> MASKS = new LruCache<>(2 * 1024 * 1024) {
@@ -32,12 +31,11 @@ final class ButtonEdgeGradient {
 
     private ButtonEdgeGradient() {}
 
-    static void draw(Canvas canvas, Paint paint, RectF bounds, float radius, int fill, int edgeAlpha) {
-        if (edgeAlpha == 0 || bounds.isEmpty()) return;
+    static void drawInnerHighlight(Canvas canvas, Paint paint, RectF bounds, float radius, int color) {
+        int alpha = color >>> 24;
+        if (alpha == 0 || bounds.isEmpty()) return;
 
-        // The edge is composited on top of a fill of the same color.
-        int overlayAlpha = Math.round(edgeAlpha * 255f / (255 - (fill >>> 24)));
-        drawMask(canvas, paint, bounds, geometryFor(bounds, radius, 0), fill, overlayAlpha);
+        drawMask(canvas, paint, bounds, geometryFor(bounds, radius, 0), color, alpha);
     }
 
     static void drawPressedHalo(Canvas canvas, Paint paint, RectF bounds, float radius,
@@ -99,7 +97,7 @@ final class ButtonEdgeGradient {
         float halfHeight = height * 0.5f;
         float halfShortSide = Math.min(halfWidth, halfHeight);
         float radius = Math.min(geometry.radius() / (float) GEOMETRY_PRECISION, halfShortSide);
-        float falloff = Math.max(3f, halfShortSide * 0.30f);
+        float falloff = Math.max(3f, halfShortSide * 0.42f);
         float sigma = geometry.sigma();
 
         int[] pixels = new int[columns * rows];

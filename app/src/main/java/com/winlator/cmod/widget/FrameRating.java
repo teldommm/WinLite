@@ -43,6 +43,7 @@ public class FrameRating extends FrameLayout implements Runnable {
     private static final String KEY_SCALE = "classic_hud_scale";
     private static final String KEY_ALPHA = "classic_hud_alpha_int";
     private final SharedPreferences prefs;
+    private float requestedScale;
     private volatile boolean userEnabled = false;
     // Row backgrounds (#33000000 in frame_rating.xml). Opacity is applied only to these so the
     // text stays fully opaque, matching the Modern HUD where hud_alpha only affects the bg paint.
@@ -84,14 +85,35 @@ public class FrameRating extends FrameLayout implements Runnable {
             }
         }
 
-        // Scale from the top-left corner, where the HUD sits, so it grows/shrinks in place instead
-        // of drifting off the screen edge (same as the Modern HUD).
-        setPivotX(0f);
+        // The horizontal pivot follows the parent's start edge in applyFittedScale().
         setPivotY(0f);
-        float scale = prefs.getFloat(KEY_SCALE, 1f);
+        requestedScale = prefs.getFloat(KEY_SCALE, 1f);
+        applyBackgroundAlpha(prefs.getInt(KEY_ALPHA, WinlatorHUD.DEFAULT_ALPHA_PERCENT) / 100f);
+    }
+
+    @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        // Measure the full labels so scaling can fit the content even in a narrow window.
+        int unspecified = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+        super.onMeasure(unspecified, unspecified);
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        super.onLayout(changed, left, top, right, bottom);
+        applyFittedScale();
+    }
+
+    private void applyFittedScale() {
+        if (!(getParent() instanceof View)) return;
+        View parent = (View) getParent();
+        boolean rtl = parent.getLayoutDirection() == LAYOUT_DIRECTION_RTL;
+        setPivotX(rtl ? getWidth() : 0f);
+        int availableWidth = rtl ? getRight() : parent.getWidth() - getLeft();
+        float scale = WinlatorHUD.fitScale(requestedScale, getWidth(), getHeight(),
+                availableWidth, parent.getHeight() - getTop());
         setScaleX(scale);
         setScaleY(scale);
-        applyBackgroundAlpha(prefs.getInt(KEY_ALPHA, WinlatorHUD.DEFAULT_ALPHA_PERCENT) / 100f);
     }
 
     private String getTotalRAM() {
@@ -158,8 +180,8 @@ public class FrameRating extends FrameLayout implements Runnable {
 
     // persist = false for live slider drags; written once when the slider is released.
     public void setHudScale(float scale, boolean persist) {
-        setScaleX(scale);
-        setScaleY(scale);
+        requestedScale = scale;
+        applyFittedScale();
         if (persist) prefs.edit().putFloat(KEY_SCALE, scale).apply();
     }
 
@@ -172,8 +194,7 @@ public class FrameRating extends FrameLayout implements Runnable {
     /** "Reset HUD Layout": natural size, 50% opacity. Visibility and the shown rows are untouched. */
     public void resetLayout() {
         resetSavedLayout(context);
-        setScaleX(1f);
-        setScaleY(1f);
+        setHudScale(1f, false);
         applyBackgroundAlpha(WinlatorHUD.DEFAULT_ALPHA_PERCENT / 100f);
     }
 

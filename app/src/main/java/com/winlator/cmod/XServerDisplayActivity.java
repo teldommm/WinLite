@@ -1566,7 +1566,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
                 classicHud = new FrameRating(this, graphicsDriverConfig);
                 classicHud.setVisibility(View.GONE);
-                rootView.addView(classicHud);
+                rootView.addView(classicHud, new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT));
                 renderer.setFrameRating(classicHud);
                 classicHud.enableByUser();
             } else if (hudMode == 2) {
@@ -2058,7 +2059,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
             if (classicHud == null) {
                 classicHud = new FrameRating(this, graphicsDriverConfig);
                 classicHud.setVisibility(View.GONE);
-                rootView.addView(classicHud);
+                rootView.addView(classicHud, new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT));
                 renderer.setFrameRating(classicHud);
                 if (rendererAlreadyActive) {
                     frameRatingWindowId = activeRendererWindowId;
