@@ -12,6 +12,7 @@ import com.winlator.cmod.ui.toast.WinToast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -53,7 +54,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.appcompat.app.AppCompatActivity
 import com.winlator.cmod.XServerDisplayActivity
@@ -76,6 +79,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.winlator.cmod.ui.theme.findActivity
 import com.winlator.cmod.ui.theme.WinZShapes
 import com.winlator.cmod.ui.theme.hairlineColor
+import com.winlator.cmod.ui.theme.fitSingleLineLabels
 import com.winlator.cmod.ui.theme.dividerColor
 import com.winlator.cmod.ui.theme.TablerIcons
 import androidx.compose.animation.AnimatedContent
@@ -303,24 +307,46 @@ private fun SettingsContainerCard(
                     Box(contentAlignment = Alignment.Center) { Icon(TablerIcons.PlayerPlay, null) }
                 }
             }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ActionButton(TablerIcons.Pencil, uiStr(R.string.ui_edit), Modifier.weight(1f)) { onEdit(container.id) }
-                ActionButton(TablerIcons.InfoCircle, uiStr(R.string.ui_properties), Modifier.weight(1f)) { onProperties(container.id) }
-                ContainerMoreButton(
-                    modifier = Modifier.weight(1f),
-                    onDuplicate = { onDuplicate(container.id) },
-                    onRemove = { onRemove(container.id) }
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+                val edit = uiStr(R.string.ui_edit)
+                val properties = uiStr(R.string.ui_properties)
+                val more = uiStr(R.string.ui_more)
+                val fit = fitSingleLineLabels(
+                    listOf(edit, properties, more), MaterialTheme.typography.bodyLarge,
+                    regularBudget = maxWidth - 123.dp,
+                    compactBudget = maxWidth - 81.dp,
+                    maxHeight = Dp.Infinity
                 )
+                val chrome = if (fit.compact) 27.dp else 41.dp
+                val weights = fit.cellWeights(maxWidth, chrome)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    ActionButton(TablerIcons.Pencil, edit, fit.style, fit.compact, Modifier.weight(weights[0])) {
+                        onEdit(container.id)
+                    }
+                    ActionButton(TablerIcons.InfoCircle, properties, fit.style, fit.compact, Modifier.weight(weights[1])) {
+                        onProperties(container.id)
+                    }
+                    ContainerMoreButton(
+                        label = more, labelStyle = fit.style, compact = fit.compact,
+                        modifier = Modifier.weight(weights[2]),
+                        onDuplicate = { onDuplicate(container.id) },
+                        onRemove = { onRemove(container.id) }
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ActionButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, action: () -> Unit) {
+private fun ActionButton(
+    icon: ImageVector,
+    label: String,
+    labelStyle: TextStyle,
+    compact: Boolean,
+    modifier: Modifier,
+    action: () -> Unit
+) {
     Surface(
         onClick = action,
         modifier = modifier,
@@ -328,26 +354,29 @@ private fun ActionButton(icon: ImageVector, label: String, modifier: Modifier = 
         shape = WinZShapes.Small
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 9.dp),
+            Modifier.fillMaxWidth().padding(horizontal = if (compact) 4.dp else 8.dp, vertical = 9.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(icon, null, modifier = Modifier.size(19.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(icon, null, modifier = Modifier.size(if (compact) 16.dp else 19.dp))
+            Spacer(Modifier.width(if (compact) 3.dp else 6.dp))
+            Text(label, style = labelStyle, maxLines = 1, softWrap = false)
         }
     }
 }
 
 @Composable
 private fun ContainerMoreButton(
-    modifier: Modifier = Modifier,
+    label: String,
+    labelStyle: TextStyle,
+    compact: Boolean,
+    modifier: Modifier,
     onDuplicate: () -> Unit,
     onRemove: () -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box(modifier) {
-        ActionButton(TablerIcons.DotsVertical, uiStr(R.string.ui_more), Modifier.fillMaxWidth()) { expanded = true }
+        ActionButton(TablerIcons.DotsVertical, label, labelStyle, compact, Modifier.fillMaxWidth()) { expanded = true }
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },

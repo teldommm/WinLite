@@ -39,27 +39,21 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import com.winlator.cmod.ui.ShellChrome
 import com.winlator.cmod.R
 import com.winlator.cmod.ui.theme.WinZMotion
 import com.winlator.cmod.ui.theme.WinZShapes
 import com.winlator.cmod.ui.theme.hairlineColor
+import com.winlator.cmod.ui.theme.fitSingleLineLabels
 import com.winlator.cmod.ui.theme.TablerIcons
 import androidx.compose.ui.graphics.vector.ImageVector
-
-private val LabelEndPadding = 8.dp
 
 private data class LandscapeDestination(val id: Int, val icon: ImageVector, val label: Int)
 
@@ -72,36 +66,27 @@ private val landscapeDestinations = listOf(
 @Composable
 internal fun LandscapeNavGroup(selected: Int, onNavigate: (Int) -> Unit, modifier: Modifier = Modifier) {
     val compact = ShellChrome.isCompactLandscape()
-    val iconWidth = if (compact) 34.dp else 38.dp
+    val regularIconWidth = if (compact) 34.dp else 38.dp
+    val compactIconWidth = 22.dp
     val gap = 2.dp
     val cellHeight = 42.dp
     val labels = landscapeDestinations.map { stringResource(it.label) }
-    val labelStyle = MaterialTheme.typography.labelLarge
-    val labelMeasurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    val availableLabelWidth = (
-        LocalConfiguration.current.screenWidthDp.dp / 2 - ShellChrome.landscapeStatusWidth(compact) / 2 -
-            ShellChrome.LandscapeChromeMargin - ShellChrome.LandscapeChromeGap - iconWidth * 3 - 10.dp
-        ).coerceAtLeast(0.dp)
-    val naturalLabelWidth = with(density) {
-        labels.maxOf { labelMeasurer.measure(it, style = labelStyle, maxLines = 1).size.width }.toDp()
-    }
-    val labelWidth = minOf(availableLabelWidth, naturalLabelWidth + LabelEndPadding + 1.dp)
-    val labelConstraints = with(density) {
-        Constraints(
-            maxWidth = (labelWidth.roundToPx() - LabelEndPadding.roundToPx()).coerceAtLeast(0),
-            maxHeight = cellHeight.roundToPx()
-        )
-    }
-    val candidateStyles = listOf(labelStyle) + listOf(13.sp, 11.sp, 9.sp).map { size ->
-        labelStyle.copy(fontSize = size, lineHeight = 1.2.em)
-    }
-    val labelStyles = labels.map { label ->
-        candidateStyles.firstOrNull { style ->
-            !labelMeasurer.measure(label, style = style, maxLines = 2, constraints = labelConstraints)
-                .hasVisualOverflow
-        }
-    }
+    val rowWidth = LocalConfiguration.current.screenWidthDp.dp / 2 - ShellChrome.landscapeStatusWidth(compact) / 2 -
+        ShellChrome.LandscapeChromeMargin - ShellChrome.LandscapeChromeGap - 10.dp
+    val fit = fitSingleLineLabels(
+        labels, MaterialTheme.typography.labelLarge,
+        regularBudget = rowWidth - regularIconWidth * 3 - 8.dp,
+        compactBudget = rowWidth - compactIconWidth * 3 - 3.dp,
+        maxHeight = cellHeight,
+        widestOnly = true
+    )
+    val iconWidth = if (fit.compact) compactIconWidth else regularIconWidth
+    val iconSize = if (fit.compact) 17.dp else 21.dp
+    val labelPadding = if (fit.compact) 3.dp else 8.dp
+    val labelWidth = minOf(
+        (rowWidth - iconWidth * 3).coerceAtLeast(0.dp),
+        fit.widths.maxOrNull()!! + labelPadding
+    )
     val transition = updateTransition(selected, label = "landscapeNavigation")
     val pillLeft by transition.animateDp(
         transitionSpec = { WinZMotion.standard(WinZMotion.DurationPill) },
@@ -156,8 +141,10 @@ internal fun LandscapeNavGroup(selected: Int, onNavigate: (Int) -> Unit, modifie
                     selected = selected == destination.id,
                     progress = progress,
                     iconWidth = iconWidth,
+                    iconSize = iconSize,
                     labelWidth = labelWidth,
-                    labelStyle = labelStyles[index],
+                    labelPadding = labelPadding,
+                    labelStyle = fit.style,
                     cellHeight = cellHeight,
                     onClick = { onNavigate(destination.id) }
                 )
@@ -173,8 +160,10 @@ private fun NavCell(
     selected: Boolean,
     progress: Float,
     iconWidth: Dp,
+    iconSize: Dp,
     labelWidth: Dp,
-    labelStyle: TextStyle?,
+    labelPadding: Dp,
+    labelStyle: TextStyle,
     cellHeight: Dp,
     onClick: () -> Unit
 ) {
@@ -204,23 +193,22 @@ private fun NavCell(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.width(iconWidth), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = tint, modifier = Modifier.size(21.dp))
+            Icon(icon, null, tint = tint, modifier = Modifier.size(iconSize))
         }
         Box(Modifier.width(labelWidth * progress).clipToBounds(), contentAlignment = Alignment.CenterStart) {
-            if (labelStyle != null) {
-                Text(
-                    text = description,
-                    modifier = Modifier
-                        .clearAndSetSemantics { }
-                        .wrapContentWidth(Alignment.Start, unbounded = true)
-                        .width(labelWidth)
-                        .padding(end = LabelEndPadding)
-                        .graphicsLayer { alpha = progress },
-                    maxLines = 2,
-                    style = labelStyle,
-                    color = tint
-                )
-            }
+            Text(
+                text = description,
+                modifier = Modifier
+                    .clearAndSetSemantics { }
+                    .wrapContentWidth(Alignment.Start, unbounded = true)
+                    .width(labelWidth)
+                    .padding(end = labelPadding)
+                    .graphicsLayer { alpha = progress },
+                maxLines = 1,
+                softWrap = false,
+                style = labelStyle,
+                color = tint
+            )
         }
     }
 }

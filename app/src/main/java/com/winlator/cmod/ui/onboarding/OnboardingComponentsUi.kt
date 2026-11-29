@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -53,7 +54,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.draw.drawWithContent
@@ -64,6 +67,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.LineHeightStyle
 import com.winlator.cmod.core.ProtonPackageManager
 import com.winlator.cmod.ui.theme.controlAccentColor
+import com.winlator.cmod.ui.theme.fitSingleLineLabels
 import com.winlator.cmod.ui.theme.destructiveColor
 import androidx.compose.material3.IconButton
 import com.winlator.cmod.ui.theme.SlidingPillHost
@@ -398,42 +402,67 @@ private fun ComponentList(
     }
 }
 
-// compact = the landscape header variant: wraps its content (no stretched halves) at 44dp.
+// The landscape header wraps the two source buttons at 44dp.
 @Composable
 private fun SourceSelector(compact: Boolean = false, servers: () -> Unit, local: () -> Unit) {
-    Surface(
-        if (compact) Modifier else Modifier.fillMaxWidth(),
-        shape = WinZShapes.Medium,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, hairlineColor())
-    ) {
-        Row(Modifier.height(if (compact) 44.dp else 56.dp)) {
-            val part = if (compact) Modifier else Modifier.weight(1f)
-            SourcePart(TablerIcons.Server, uiStr(R.string.ui_winlator_servers), true, servers, part)
-            SourcePart(TablerIcons.Folder, uiStr(R.string.ui_local_package), false, local, part, accent = true)
+    val serverLabel = uiStr(R.string.ui_winlator_servers)
+    val localLabel = uiStr(R.string.ui_local_package)
+    val height = if (compact) 44.dp else 56.dp
+    BoxWithConstraints(if (compact) Modifier else Modifier.fillMaxWidth()) {
+        val fit = fitSingleLineLabels(
+            listOf(serverLabel, localLabel), MaterialTheme.typography.labelLarge,
+            regularBudget = maxWidth - 104.dp,
+            compactBudget = maxWidth - 60.dp,
+            maxHeight = height
+        )
+        val iconSize = if (fit.compact) 17.dp else 20.dp
+        val gap = if (fit.compact) 3.dp else 8.dp
+        val padding = if (fit.compact) 5.dp else 12.dp
+        val chrome = iconSize + gap + padding * 2
+        val weights = fit.cellWeights(maxWidth, chrome)
+        Surface(
+            if (compact) Modifier else Modifier.fillMaxWidth(),
+            shape = WinZShapes.Medium,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, hairlineColor())
+        ) {
+            Row(Modifier.height(height)) {
+                val serverPart = if (compact) Modifier.width(fit.widths[0] + chrome) else Modifier.weight(weights[0])
+                val localPart = if (compact) Modifier.width(fit.widths[1] + chrome) else Modifier.weight(weights[1])
+                SourcePart(TablerIcons.Server, serverLabel, servers, serverPart, fit.style, iconSize, gap, padding)
+                SourcePart(TablerIcons.Folder, localLabel, local, localPart, fit.style, iconSize, gap, padding, accent = true)
+            }
         }
     }
 }
 
 @Composable
-private fun SourcePart(icon: ImageVector, label: String, selected: Boolean, click: () -> Unit, modifier: Modifier, accent: Boolean = false) {
+private fun SourcePart(
+    icon: ImageVector,
+    label: String,
+    click: () -> Unit,
+    modifier: Modifier,
+    labelStyle: TextStyle,
+    iconSize: Dp,
+    gap: Dp,
+    padding: Dp,
+    accent: Boolean = false
+) {
     val accentColor = controlAccentColor()
     Surface(
         onClick = click,
         modifier = modifier.fillMaxHeight(),
-        color = if (accent) accentColor else if (selected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
+        color = if (accent) accentColor else MaterialTheme.colorScheme.surfaceVariant,
         contentColor = if (accent) Color.White else MaterialTheme.colorScheme.onSurface
     ) {
         Row(
-            Modifier.padding(horizontal = 12.dp),
+            Modifier.padding(horizontal = padding),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(icon, null, Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            // softWrap = false: with maxLines = 1 alone a two-word label that is a bit too wide
-            // wraps at the space and the second line is clipped ("Winlator servers" -> "Winlator").
-            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            Icon(icon, null, Modifier.size(iconSize))
+            Spacer(Modifier.width(gap))
+            Text(label, style = labelStyle, maxLines = 1, softWrap = false)
         }
     }
 }
