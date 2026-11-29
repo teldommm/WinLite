@@ -746,7 +746,6 @@ private fun ArtworkCompat(path: String?, fallback: Bitmap?, modifier: Modifier) 
     else Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant))
 }
 
-private val LibraryPlayBlue = Color(0xFF2464CC)
 private val LibraryPreviewActionHeight = 42.dp
 
 @Composable
@@ -765,7 +764,7 @@ private fun PlayCompat(item: LibraryItem, cb: LibraryCallbacks, showLabel: Boole
     Surface(
         onClick = { cb.onRun(item.shortcutPath) },
         shape = WinZShapes.Small,
-        color = LibraryPlayBlue,
+        color = controlAccentColor(),
         contentColor = Color.White
     ) {
         Row(
@@ -777,7 +776,7 @@ private fun PlayCompat(item: LibraryItem, cb: LibraryCallbacks, showLabel: Boole
             horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(TablerIcons.PlayerPlayFilled, if (showLabel) null else label, modifier = Modifier.size(18.dp))
+            Icon(TablerIcons.PlayerPlay, if (showLabel) null else label, modifier = Modifier.size(22.dp))
             if (showLabel) LibraryActionLabel(label)
         }
     }
