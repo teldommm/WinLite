@@ -118,9 +118,9 @@ private fun IngameSidebar(
     val scrollStates = remember { HashMap<Int, ScrollState>() }
     val slideOffsetPx = with(LocalDensity.current) { 8.dp.roundToPx() }
     val backdropOpacity = when (WinlatorThemeManager.currentTheme()) {
-        WinlatorThemeType.WHITE -> 0.84f
-        WinlatorThemeType.BLACK -> 0.62f
-        WinlatorThemeType.AMOLED -> 0.82f
+        WinlatorThemeType.WHITE -> 0.88f
+        WinlatorThemeType.BLACK -> 0.82f
+        WinlatorThemeType.AMOLED -> 0.88f
     }
 
     // Margins match the old IngameSidebarCard (start 6 / top 10 / end 10 / bottom 10).

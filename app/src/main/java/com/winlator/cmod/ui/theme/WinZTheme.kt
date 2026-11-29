@@ -178,14 +178,14 @@ internal fun destructiveFor(theme: WinlatorThemeType): Color = DestructiveRed
 @Composable
 fun destructiveColor(): Color = destructiveFor(WinlatorThemeManager.currentTheme())
 
-// These cards sit on top of the sidebar backdrop, so keep the second layer faint.
+// These cards sit on top of the sidebar backdrop and use each theme's neutral tint.
 @Composable
 fun sidebarCardFillColor(): Color {
     val colors = MaterialTheme.colorScheme
     return when (WinlatorThemeManager.currentTheme()) {
-        WinlatorThemeType.WHITE -> colors.surface.copy(alpha = 0.22f)
-        WinlatorThemeType.BLACK -> colors.surfaceVariant.copy(alpha = 0.22f)
-        WinlatorThemeType.AMOLED -> colors.surface.copy(alpha = 0.12f)
+        WinlatorThemeType.WHITE -> colors.surface.copy(alpha = 0.45f)
+        WinlatorThemeType.BLACK -> colors.surfaceVariant.copy(alpha = 0.45f)
+        WinlatorThemeType.AMOLED -> colors.surface.copy(alpha = 0.30f)
     }
 }
 

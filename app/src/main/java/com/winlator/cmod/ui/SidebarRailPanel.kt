@@ -161,7 +161,7 @@ internal fun SidebarRail(
 ) {
     BoxWithConstraints(
         modifier = modifier
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.28f))
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
     ) {
         val metrics = railMetrics(maxHeight, items.size + 1, constraints.hasBoundedHeight)
         // One highlight for the whole rail: it slides from the section you leave to the one you
