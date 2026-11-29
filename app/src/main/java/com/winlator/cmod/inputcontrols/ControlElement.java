@@ -95,7 +95,7 @@ public class ControlElement {
     private Bitmap customIconBitmap = null;
     private int currentPointerId = -1;
     private final Rect boundingBox = new Rect();
-    private final RectF buttonEdgeBounds = new RectF();
+    private final RectF surfaceBounds = new RectF();
     private boolean[] states = new boolean[4];
     private boolean boundingBoxNeedsUpdate = true;
     private String text = "";
@@ -670,15 +670,18 @@ public class ControlElement {
         return (color & 0x00ffffff) | ((scaledAlpha & 0xff) << 24);
     }
 
-    private static final int DARK_SURFACE = 0xff393b3d;
+    private static final int DARK_SURFACE = 0xff2d2f31;
     private static final int PRESSED_SURFACE = 0xffc6c9cc;
     private static final int SOFT_OUTLINE = 0xffb8b5b0;
+    private static final int PRESSED_HALO = 0xffe6e3de;
     private static final int STICK_THUMB_OUTLINE = 0xffe2dcd2;
     private static final int DEFAULT_ACCENT = 0xffffffff;
-    private static final int SURFACE_ALPHA = 49;
+    private static final int SURFACE_ALPHA = 66;
     private static final int OUTLINE_ALPHA = 48;
     private static final int PRESSED_SURFACE_ALPHA = 74;
     private static final int PRESSED_OUTLINE_ALPHA = 78;
+    private static final int PRESSED_HALO_ALPHA = 48;
+    private static final float PRESSED_HALO_SIGMA_RATIO = 0.16f;
     private static final int STICK_THUMB_ALPHA = 88;
     private static final int STICK_THUMB_OUTLINE_ALPHA = 68;
     private static final float STICK_THUMB_RADIUS_RATIO = 0.54f;
@@ -749,15 +752,24 @@ public class ControlElement {
                 active ? PRESSED_OUTLINE_ALPHA : OUTLINE_ALPHA);
     }
 
+    private void drawPressedHalo(Canvas canvas, Paint paint, float radius, int accent, boolean active) {
+        if (!active || currentPointerId == -1 || inputControlsView.isEditMode()) return;
+
+        float sigma = inputControlsView.getSnappingSize() * PRESSED_HALO_SIGMA_RATIO;
+        int color = withAlpha(tintSurface(PRESSED_HALO, accent, 0.55f), PRESSED_HALO_ALPHA);
+        ButtonEdgeGradient.drawPressedHalo(canvas, paint, surfaceBounds, radius, sigma, color);
+    }
+
     private void drawSurfaceRoundRect(Canvas canvas, float left, float top, float right, float bottom,
                                       float radius, int accent, boolean active) {
         Paint paint = inputControlsView.getPaint();
         int fill = getSurfaceFill(accent, active);
         setupPaint(paint, Paint.Style.FILL, fill, 0);
+        surfaceBounds.set(left, top, right, bottom);
+        drawPressedHalo(canvas, paint, radius, accent, active);
         canvas.drawRoundRect(left, top, right, bottom, radius, radius, paint);
         if (type == Type.BUTTON || type == Type.D_PAD) {
-            buttonEdgeBounds.set(left, top, right, bottom);
-            ButtonEdgeGradient.draw(canvas, paint, buttonEdgeBounds, radius, fill,
+            ButtonEdgeGradient.draw(canvas, paint, surfaceBounds, radius, fill,
                     withAlpha(fill, ButtonEdgeGradient.EDGE_ALPHA) >>> 24);
         }
         setupPaint(paint, Paint.Style.STROKE, getSurfaceOutline(accent, active), getOutlineWidth());
@@ -768,10 +780,11 @@ public class ControlElement {
         Paint paint = inputControlsView.getPaint();
         int fill = getSurfaceFill(accent, active);
         setupPaint(paint, Paint.Style.FILL, fill, 0);
+        surfaceBounds.set(cx - radius, cy - radius, cx + radius, cy + radius);
+        drawPressedHalo(canvas, paint, radius, accent, active);
         canvas.drawCircle(cx, cy, radius, paint);
         if (type == Type.BUTTON) {
-            buttonEdgeBounds.set(cx - radius, cy - radius, cx + radius, cy + radius);
-            ButtonEdgeGradient.draw(canvas, paint, buttonEdgeBounds, radius, fill,
+            ButtonEdgeGradient.draw(canvas, paint, surfaceBounds, radius, fill,
                     withAlpha(fill, ButtonEdgeGradient.EDGE_ALPHA) >>> 24);
         }
         setupPaint(paint, Paint.Style.STROKE, getSurfaceOutline(accent, active), getOutlineWidth());
