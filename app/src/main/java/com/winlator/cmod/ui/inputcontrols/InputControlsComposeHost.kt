@@ -19,9 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import com.winlator.cmod.ui.theme.RevealOnEnter
 import com.winlator.cmod.ui.theme.WinZSectionTitle
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
@@ -106,9 +105,6 @@ internal fun InputControlsScreen(model: InputControlsModel, callbacks: InputCont
     val configuration = LocalConfiguration.current
     val landscape = configuration.screenWidthDp > configuration.screenHeightDp
     val activity = LocalContext.current as? MainActivity
-    // Ids that already played their entrance, so scrolling back or a refresh doesn't replay it.
-    val revealed = remember { mutableSetOf<String>() }
-
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (landscape) {
             LandscapeScreenHeader(uiStr(R.string.ui_input_controls))
@@ -125,31 +121,27 @@ internal fun InputControlsScreen(model: InputControlsModel, callbacks: InputCont
                     contentPadding = PaddingValues(bottom = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    item { RevealOnEnter("profile", 0, revealed) { ProfileSection(model, selectedName, callbacks) } }
-                    item { RevealOnEnter("opacity", 1, revealed) { OpacityCard(model.opacityPercent, callbacks::onOpacityChanged) } }
-                    item { RevealOnEnter("transfer", 2, revealed) { TransferActions(callbacks) } }
-                    item { RevealOnEnter("editor", 3, revealed) { EditorButton(callbacks) } }
+                    item { ProfileSection(model, selectedName, callbacks) }
+                    item { OpacityCard(model.opacityPercent, callbacks::onOpacityChanged) }
+                    item { TransferActions(callbacks) }
+                    item { EditorButton(callbacks) }
                 }
                 LazyColumn(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                     contentPadding = PaddingValues(bottom = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    item { RevealOnEnter("controllers-title", 0, revealed) { WinZSectionTitle(uiStr(R.string.ui_external_controllers), Modifier.padding(start = 3.dp, top = 4.dp, bottom = 2.dp)) } }
-                    if (model.controllers.isEmpty()) item(key = "no-controllers") { RevealOnEnter("no-controllers", 1, revealed, Modifier.animateItem(fadeInSpec = null)) { EmptyControllers() } }
-                    else itemsIndexed(model.controllers, key = { _, controller -> "controller-${controller.index}-${controller.name}" }) { position, controller ->
-                        RevealOnEnter("controller-${controller.index}-${controller.name}", 1 + position, revealed, Modifier.animateItem(fadeInSpec = null)) { ControllerCard(controller, callbacks) }
-                    }
+                    controllerItems(model.controllers, callbacks)
                 }
             }
         } else {
-            PortraitContent(model, selectedName, callbacks, revealed)
+            PortraitContent(model, selectedName, callbacks)
         }
     }
 }
 
 @Composable
-private fun PortraitContent(model: InputControlsModel, selectedName: String, callbacks: InputControlsCallbacks, revealed: MutableSet<String>) {
+private fun PortraitContent(model: InputControlsModel, selectedName: String, callbacks: InputControlsCallbacks) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         // BottomNavigation floats over this list (64dp + 12dp margin) instead of sitting in
@@ -157,14 +149,31 @@ private fun PortraitContent(model: InputControlsModel, selectedName: String, cal
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp + 88.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { RevealOnEnter("profile", 0, revealed) { ProfileSection(model, selectedName, callbacks) } }
-        item { RevealOnEnter("opacity", 1, revealed) { OpacityCard(model.opacityPercent, callbacks::onOpacityChanged) } }
-        item { RevealOnEnter("transfer", 2, revealed) { TransferActions(callbacks) } }
-        item { RevealOnEnter("editor", 3, revealed) { EditorButton(callbacks) } }
-        item { RevealOnEnter("controllers-title", 4, revealed) { WinZSectionTitle(uiStr(R.string.ui_external_controllers), Modifier.padding(start = 3.dp, top = 4.dp, bottom = 2.dp)) } }
-        if (model.controllers.isEmpty()) item(key = "no-controllers") { RevealOnEnter("no-controllers", 5, revealed, Modifier.animateItem(fadeInSpec = null)) { EmptyControllers() } }
-        else itemsIndexed(model.controllers, key = { _, controller -> "controller-${controller.index}-${controller.name}" }) { position, controller ->
-            RevealOnEnter("controller-${controller.index}-${controller.name}", 5 + position, revealed, Modifier.animateItem(fadeInSpec = null)) { ControllerCard(controller, callbacks) }
+        item { ProfileSection(model, selectedName, callbacks) }
+        item { OpacityCard(model.opacityPercent, callbacks::onOpacityChanged) }
+        item { TransferActions(callbacks) }
+        item { EditorButton(callbacks) }
+        controllerItems(model.controllers, callbacks)
+    }
+}
+
+private fun LazyListScope.controllerItems(
+    controllers: List<InputControllerItem>,
+    callbacks: InputControlsCallbacks
+) {
+    item {
+        WinZSectionTitle(
+            uiStr(R.string.ui_external_controllers),
+            Modifier.padding(start = 3.dp, top = 4.dp, bottom = 2.dp)
+        )
+    }
+    if (controllers.isEmpty()) {
+        item(key = "no-controllers") {
+            Box(Modifier.animateItem(fadeInSpec = null)) { EmptyControllers() }
+        }
+    } else {
+        items(controllers, key = { controller -> "controller-${controller.index}-${controller.name}" }) { controller ->
+            Box(Modifier.animateItem(fadeInSpec = null)) { ControllerCard(controller, callbacks) }
         }
     }
 }
