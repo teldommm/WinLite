@@ -87,7 +87,7 @@ public class WinlatorHUD extends View {
             | Paint.SUBPIXEL_TEXT_FLAG | Paint.LINEAR_TEXT_FLAG;
     private static final long STATS_INTERVAL_MS = 1500L;
     private static final float DRAG_THRESH = 10f;
-    private static final int GRAPH_SAMPLES = 28;
+    private static final int GRAPH_SAMPLES = 40;
     private static final int GRAPH_MIN_FPS = 30;
     private static final int GRAPH_MAX_FPS = 120;
     private static final double GRAPH_LOG_SPAN = Math.log((double) GRAPH_MAX_FPS / GRAPH_MIN_FPS);
