@@ -88,7 +88,13 @@ public class WinlatorHUD extends View {
             | Paint.SUBPIXEL_TEXT_FLAG | Paint.LINEAR_TEXT_FLAG;
     private static final long STATS_INTERVAL_MS = 1500L;
     private static final float DRAG_THRESH = 10f;
-    private static final int GRAPH_SAMPLES = 40;
+    private static final long FPS_SNAPSHOT_MIN_NS = 350_000_000L;
+    private static final long GRAPH_HISTORY_NS = 15_600_000_000L;
+    // Buffer one FPS snapshot plus a little slack for the UI timer.
+    private static final long GRAPH_SCROLL_DELAY_NS = 450_000_000L;
+    private static final int GRAPH_SAMPLES =
+            (int) ((GRAPH_HISTORY_NS + GRAPH_SCROLL_DELAY_NS) / FPS_SNAPSHOT_MIN_NS) + 3;
+    private static final long GRAPH_REDRAW_MS = 30L;
     private static final int GRAPH_MIN_FPS = 30;
     private static final int GRAPH_MAX_FPS = 120;
     private static final double GRAPH_LOG_SPAN = Math.log((double) GRAPH_MAX_FPS / GRAPH_MIN_FPS);
@@ -164,8 +170,10 @@ public class WinlatorHUD extends View {
     private final Paint pGraph = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pGraphBaseline = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final int[] graphSamples = new int[GRAPH_SAMPLES];
+    private final long[] graphSampleTimesNs = new long[GRAPH_SAMPLES];
     private final Path graphPath = new Path();
     private int graphIndex, graphCount;
+    private float graphPathWidth;
 
     private final RectF bgRect = new RectF();
     private final HorizontalRow horizontalRow = new HorizontalRow();
@@ -265,6 +273,12 @@ public class WinlatorHUD extends View {
             invalidate();
         } catch (Exception ignored) {}
         if (getVisibility() == VISIBLE) scheduleRedraw();
+    };
+
+    private final Runnable graphRedrawRunnable = () -> {
+        if ((showMask & SHOW_FRAME_GRAPH) != 0 && isShown() && getWindowVisibility() == VISIBLE) {
+            postInvalidateOnAnimation();
+        }
     };
 
     public WinlatorHUD(Context context) {
@@ -883,7 +897,7 @@ public class WinlatorHUD extends View {
         long now = System.nanoTime();
         if (lastFpsNs == 0) lastFpsNs = now;
         long dt = now - lastFpsNs;
-        if (dt < 350_000_000L) return;
+        if (dt < FPS_SNAPSHOT_MIN_NS) return;
 
         // From one frame to another, not tick to tick: see FrameSpanMeter (a 30 fps limit read 32).
         float measuredFps = fpsMeter.take(now, 250_000_000L);
@@ -896,7 +910,7 @@ public class WinlatorHUD extends View {
         int fps = Math.round(snapOutputFps > 0 ? snapOutputFps : snapFps);
         updateFpsText(fps);
         if (dt >= GRAPH_GAP_NS) clearFpsGraph();
-        recordGraphFps(fps);
+        recordGraphFps(fps, now);
         refreshAverageText();
     }
 
@@ -1277,39 +1291,45 @@ public class WinlatorHUD extends View {
         float bottom = rowCenterY + TS * 0.5f;
         canvas.drawLine(left, bottom, left + width, bottom, pGraphBaseline);
 
-        int count = graphCount;
-        if (count < 2) return;
+        if (graphCount < 2) return;
 
-        // Keep the newest sample at the right edge as older frame times scroll left.
-        float step = width / (GRAPH_SAMPLES - 1);
-        int first = (graphIndex - count + GRAPH_SAMPLES) % GRAPH_SAMPLES;
-        float x = left + (GRAPH_SAMPLES - count) * step;
-        float y = bottom - TS * frameGraphFraction(graphSamples[first]);
-        float nextY = bottom - TS * frameGraphFraction(graphSamples[(first + 1) % GRAPH_SAMPLES]);
-        float tangent = nextY - y;
-        graphPath.rewind();
-        graphPath.moveTo(x, y);
-        for (int i = 1; i < count; i++) {
-            float nextX = x + step;
-            float slope = nextY - y;
-            float followingY = i + 1 < count
-                    ? bottom - TS * frameGraphFraction(graphSamples[(first + i + 1) % GRAPH_SAMPLES])
-                    : nextY;
-            float nextTangent = i + 1 < count ? graphTangent(slope, followingY - nextY) : slope;
-            graphPath.cubicTo(x + step / 3f, y + tangent / 3f,
-                    nextX - step / 3f, nextY - nextTangent / 3f, nextX, nextY);
-            x = nextX;
-            y = nextY;
-            nextY = followingY;
-            tangent = nextTangent;
-        }
+        long newestNs = graphSampleTimesNs[(graphIndex + GRAPH_SAMPLES - 1) % GRAPH_SAMPLES];
+        long visibleEndNs = Math.min(System.nanoTime() - GRAPH_SCROLL_DELAY_NS, newestNs);
+        float pixelsPerNs = width / GRAPH_HISTORY_NS;
+        if (graphPathWidth != width) rebuildGraphPath(width, pixelsPerNs, newestNs);
+
+        float right = left + width;
+        float stroke = pGraph.getStrokeWidth();
+        int save = canvas.save();
+        canvas.clipRect(left, bottom - TS - stroke, right, bottom + stroke);
+        canvas.translate(right + (newestNs - visibleEndNs) * pixelsPerNs, bottom);
         canvas.drawPath(graphPath, pGraph);
+        canvas.restoreToCount(save);
+
+        if (visibleEndNs < newestNs) {
+            uiHandler.removeCallbacks(graphRedrawRunnable);
+            uiHandler.postDelayed(graphRedrawRunnable, GRAPH_REDRAW_MS);
+        }
     }
 
-    private static float graphTangent(float before, float after) {
-        // Flatten the tangent at extrema and plateaus so the curve stays within its samples.
-        if (before * after <= 0f) return 0f;
-        return 2f * before * after / (before + after);
+    private void rebuildGraphPath(float width, float pixelsPerNs, long newestNs) {
+        int first = (graphIndex - graphCount + GRAPH_SAMPLES) % GRAPH_SAMPLES;
+        float x = (graphSampleTimesNs[first] - newestNs) * pixelsPerNs;
+        float y = -TS * frameGraphFraction(graphSamples[first]);
+        graphPath.rewind();
+        graphPath.moveTo(x, y);
+        for (int i = 1; i < graphCount; i++) {
+            int index = (first + i) % GRAPH_SAMPLES;
+            float nextX = (graphSampleTimesNs[index] - newestNs) * pixelsPerNs;
+            float nextY = -TS * frameGraphFraction(graphSamples[index]);
+            float third = (nextX - x) / 3f;
+            // Horizontal tangents preserve the measured extremes and keep each segment
+            // intact as newer samples arrive, even while the segment is already visible.
+            graphPath.cubicTo(x + third, y, nextX - third, nextY, nextX, nextY);
+            x = nextX;
+            y = nextY;
+        }
+        graphPathWidth = width;
     }
 
     private static float frameGraphFraction(int fps) {
@@ -1317,19 +1337,23 @@ public class WinlatorHUD extends View {
         return (float) (Math.log((double) bounded / GRAPH_MIN_FPS) / GRAPH_LOG_SPAN);
     }
 
-    private void recordGraphFps(int fps) {
+    private void recordGraphFps(int fps, long nowNs) {
         if (fps <= 0) {
             clearFpsGraph();
             return;
         }
         graphSamples[graphIndex] = fps;
+        graphSampleTimesNs[graphIndex] = nowNs;
         graphIndex = (graphIndex + 1) % GRAPH_SAMPLES;
         graphCount = Math.min(graphCount + 1, GRAPH_SAMPLES);
+        graphPathWidth = 0f;
     }
 
     private void clearFpsGraph() {
         graphIndex = 0;
         graphCount = 0;
+        graphPathWidth = 0f;
+        uiHandler.removeCallbacks(graphRedrawRunnable);
     }
 
     private float measureVerticalContent() {
@@ -1561,6 +1585,7 @@ public class WinlatorHUD extends View {
         if (getParent() instanceof View) ((View) getParent()).removeOnLayoutChangeListener(parentLayoutListener);
         uiHandler.removeCallbacks(applyStatsRunnable);
         uiHandler.removeCallbacks(redrawRunnable);
+        uiHandler.removeCallbacks(graphRedrawRunnable);
         stopStatsThread();
         redrawScheduled = false;
     }
