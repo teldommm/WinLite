@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -40,7 +39,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -130,14 +128,21 @@ internal fun GameDetailScreen(title: String, subtitle: String, bannerPath: Strin
         favorite = !favorite
         callbacks.onFavorite(favorite)
     }
-    val items = listOf(
-        DetailActionItem(TablerIcons.Settings, stringResource(R.string.ui_configure), stringResource(R.string.ui_configure), callbacks::onConfigure),
-        DetailActionItem(TablerIcons.Server, stringResource(R.string.ui_container), stringResource(R.string.ui_enter_container), callbacks::onArguments),
+    val configureLabel = stringResource(R.string.ui_configure)
+    val configure = DetailActionItem(TablerIcons.Settings, configureLabel, configureLabel, callbacks::onConfigure)
+    val enterContainer = DetailActionItem(
+        TablerIcons.Server,
+        stringResource(R.string.ui_container),
+        stringResource(R.string.ui_enter_container),
+        callbacks::onArguments
+    )
+    val firstActions = if (landscape) listOf(enterContainer, configure) else listOf(configure, enterContainer)
+    val items = firstActions + listOf(
         DetailActionItem(TablerIcons.CloudUpload, stringResource(R.string.ui_backup), stringResource(R.string.ui_backup), callbacks::onSaves),
         DetailActionItem(
             TablerIcons.Home,
             if (homePinned) stringResource(R.string.ui_unpin) else stringResource(R.string.ui_home),
-            if (homePinned) stringResource(R.string.ui_remove_from_home) else stringResource(R.string.ui_add_to_home),
+            stringResource(if (homePinned) R.string.ui_remove_from_home else R.string.ui_add_to_home),
             // The route asks "Remove ...?" with the app's standard confirm dialog before unpinning.
             if (homePinned) callbacks::onUnpinHome else callbacks::onPinHome,
             accent = homePinned
@@ -246,56 +251,24 @@ private fun LandscapeDetailMenu(items: List<DetailActionItem>, size: Dp) {
     }
 
     if (expanded) {
-        val settings = items.first()
-        val remove = items.last()
-        val secondaryActions = items.drop(1).dropLast(1)
-        val close = { expanded = false }
-        val runAction: (DetailActionItem) -> Unit = { item ->
-            close()
-            item.onClick()
-        }
-        LibraryActionSheet(close) {
+        LibraryActionSheet(close = { expanded = false }) {
             Column(
                 Modifier.fillMaxWidth().padding(top = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                LibraryActionTileCompat(
-                    settings.icon,
-                    stringResource(R.string.settings),
-                    Modifier.fillMaxWidth(),
-                    horizontal = true,
-                    primary = true
-                ) { runAction(settings) }
-
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val columns = if (maxWidth >= 480.dp) secondaryActions.size else 1
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        secondaryActions.chunked(columns).forEach { rowItems ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                rowItems.forEach { item ->
-                                    LibraryActionTileCompat(
-                                        item.icon,
-                                        item.listLabel,
-                                        Modifier.weight(1f),
-                                        horizontal = true,
-                                        maxLines = 2
-                                    ) { runAction(item) }
-                                }
-                            }
-                        }
+                items.forEachIndexed { index, item ->
+                    LibraryActionTileCompat(
+                        item.icon,
+                        item.listLabel,
+                        Modifier.fillMaxWidth(),
+                        destructive = item.destructive,
+                        horizontal = true,
+                        primary = index == 0,
+                        maxLines = 2
+                    ) {
+                        expanded = false
+                        item.onClick()
                     }
-                }
-
-                TextButton(
-                    onClick = { runAction(remove) },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = WinZShapes.Medium,
-                    colors = ButtonDefaults.textButtonColors(contentColor = destructiveColor()),
-                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 9.dp)
-                ) {
-                    Icon(remove.icon, contentDescription = null, modifier = Modifier.size(21.dp))
-                    Spacer(Modifier.width(9.dp))
-                    Text(remove.listLabel, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
                 }
             }
         }

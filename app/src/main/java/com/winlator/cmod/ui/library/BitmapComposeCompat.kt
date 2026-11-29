@@ -216,7 +216,7 @@ internal fun LibraryRoot(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(visible, key = { it.id }) { item ->
-                        BannerArtworkCard(item, cb, Modifier.animateItem())
+                        GridArtworkCard(item, cb, Modifier.animateItem())
                     }
                 }
             } else if (grid && selection != null) {
@@ -552,7 +552,6 @@ private fun CompactArtworkCard(
     selectionPosition: State<Float>?,
     onClick: () -> Unit
 ) {
-    RequestArtworkCompat(item, cb)
     val colors = MaterialTheme.colorScheme
     val outline = hairlineColor()
     val selectionDecoration = if (selectionPosition != null) {
@@ -581,9 +580,8 @@ private fun CompactArtworkCard(
                 .padding(start = 10.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ArtworkCompat(
-                item.coverPath ?: item.bannerPath ?: item.iconPath,
-                item.fallbackIcon,
+            LibraryAvatar(
+                item, cb,
                 Modifier.size(68.dp).clip(WinZShapes.Small)
             )
             Spacer(Modifier.width(13.dp))
@@ -619,11 +617,10 @@ private fun Modifier.libraryRowSelection(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BannerArtworkCard(item: LibraryItem, cb: LibraryCallbacks, modifier: Modifier = Modifier) {
+private fun GridArtworkCard(item: LibraryItem, cb: LibraryCallbacks, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .aspectRatio(.72f)
             .clip(WinZShapes.Large)
             .combinedClickable(
                 onClick = { cb.onOpen(item.shortcutPath) },
@@ -634,8 +631,8 @@ private fun BannerArtworkCard(item: LibraryItem, cb: LibraryCallbacks, modifier:
         border = BorderStroke(1.dp, hairlineColor())
     ) {
         Column(Modifier.padding(5.dp)) {
-            Box(Modifier.fillMaxWidth().weight(1f).clip(WinZShapes.Medium)) {
-                LibraryBanner(item, cb, Modifier.fillMaxSize(), animated = false)
+            Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(WinZShapes.Medium)) {
+                LibraryAvatar(item, cb, Modifier.fillMaxSize())
                 Box(Modifier.align(Alignment.TopEnd)) { MenuButtonCompat(item, cb, onArtwork = true) }
             }
             Row(Modifier.fillMaxWidth().height(48.dp).padding(start = 5.dp, end = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -708,13 +705,19 @@ private fun LibraryGameLabels(item: LibraryItem, modifier: Modifier, large: Bool
 }
 
 @Composable
-private fun LibraryBanner(item: LibraryItem, cb: LibraryCallbacks, modifier: Modifier, animated: Boolean = true) {
+private fun LibraryAvatar(item: LibraryItem, cb: LibraryCallbacks, modifier: Modifier) {
+    RequestArtworkCompat(item, cb)
+    ArtworkCompat(item.coverPath ?: item.bannerPath ?: item.iconPath, item.fallbackIcon, modifier)
+}
+
+@Composable
+private fun LibraryBanner(item: LibraryItem, cb: LibraryCallbacks, modifier: Modifier) {
     RequestArtworkCompat(item, cb)
     Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant)) {
         if (item.bannerPath != null || item.coverPath != null) {
-            ArtBackdrop(item.bannerPath, item.coverPath, item.coverIsUser, Modifier.fillMaxSize(), animated)
+            ArtBackdrop(item.bannerPath, item.coverPath, item.coverIsUser, Modifier.fillMaxSize(), animated = true)
         } else if (item.generatedCoverPath != null) {
-            ArtBackdrop(null, item.generatedCoverPath, false, Modifier.fillMaxSize(), animated)
+            ArtBackdrop(null, item.generatedCoverPath, false, Modifier.fillMaxSize(), animated = true)
             ArtworkCompat(item.iconPath, item.fallbackIcon, Modifier.align(Alignment.Center).size(34.dp).clip(WinZShapes.Small))
         } else {
             IconTile(item.iconPath, item.fallbackIcon, Modifier.fillMaxSize(), iconSize = 34.dp)
