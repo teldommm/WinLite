@@ -265,11 +265,13 @@ internal fun ColumnScope.ControlElementSettingsPanelContent(
                     cb::onTouchThroughChanged,
                     enabled = !model.swipeableBlocked || model.touchThrough
                 )
-                Text(
-                    uiStr(if (model.swipeableBlocked) R.string.ui_touch_through_unavailable else R.string.ui_touch_through_description),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (model.swipeableBlocked) {
+                    Text(
+                        uiStr(R.string.ui_touch_through_unavailable),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
 

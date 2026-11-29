@@ -286,7 +286,6 @@
     <string name="ui_relative_mouse_move">Relative Mouse Move</string>
     <string name="ui_swipe_between_buttons">Swipe Between Buttons</string>
     <string name="ui_touch_through">Touch Through</string>
-    <string name="ui_touch_through_description">Drag to move the camera while holding this button. Takes priority over Swipe Between Buttons.</string>
     <string name="ui_touch_through_unavailable">Turn off Toggle Switch and Relative Mouse Move to use Touch Through.</string>
     <string name="ui_custom_text">Custom Text</string>
     <string name="ui_icon">Icon</string>
