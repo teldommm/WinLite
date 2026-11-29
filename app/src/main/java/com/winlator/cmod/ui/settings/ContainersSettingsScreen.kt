@@ -64,6 +64,7 @@ import com.winlator.cmod.core.FileUtils
 import com.winlator.cmod.core.StringUtils
 import com.winlator.cmod.ui.ThemedAlertHost
 import com.winlator.cmod.ui.theme.controlAccentColor
+import com.winlator.cmod.ui.theme.destructiveListColor
 import com.winlator.cmod.ui.theme.ThemedDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -362,8 +363,8 @@ private fun ContainerMoreButton(
                 }
             )
             DropdownMenuItem(
-                text = { Text(uiStr(R.string.remove), color = MaterialTheme.colorScheme.error) },
-                leadingIcon = { Icon(TablerIcons.Trash, null, tint = MaterialTheme.colorScheme.error) },
+                text = { Text(uiStr(R.string.remove), color = destructiveListColor()) },
+                leadingIcon = { Icon(TablerIcons.Trash, null, tint = destructiveListColor()) },
                 onClick = {
                     expanded = false
                     onRemove()

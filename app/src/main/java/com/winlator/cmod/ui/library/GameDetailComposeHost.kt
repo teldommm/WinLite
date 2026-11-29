@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.TextUnit
 import com.winlator.cmod.MainActivity
 import com.winlator.cmod.ui.KeepLandscapeChromeHidden
 import com.winlator.cmod.ui.theme.controlAccentColor
+import com.winlator.cmod.ui.theme.destructiveListColor
 import com.winlator.cmod.ui.theme.destructiveColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -617,7 +618,7 @@ private fun DetailStatContent(entry: StatEntry, labelColor: Color, valueColor: C
 // Full-width row of the portrait list: theme surface and outline; only a destructive row is red.
 @Composable
 internal fun DetailAction(item: DetailActionItem, modifier: Modifier) {
-    val tint = if (item.destructive) destructiveColor() else MaterialTheme.colorScheme.onSurface
+    val tint = if (item.destructive) destructiveListColor() else MaterialTheme.colorScheme.onSurface
     Surface(
         onClick = item.onClick,
         modifier = modifier,

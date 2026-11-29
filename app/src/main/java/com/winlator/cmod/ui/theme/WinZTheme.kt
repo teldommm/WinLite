@@ -177,6 +177,11 @@ internal fun destructiveFor(theme: WinlatorThemeType): Color = DestructiveRed
 @Composable
 fun destructiveColor(): Color = destructiveFor(WinlatorThemeManager.currentTheme())
 
+@Composable
+internal fun destructiveListColor(): Color =
+    if (WinlatorThemeManager.currentTheme() == WinlatorThemeType.WHITE) Color(0xFFBA1A1A)
+    else Color(0xFFFFB4AB)
+
 // These cards sit on top of the sidebar backdrop and use each theme's neutral tint.
 @Composable
 fun sidebarCardFillColor(): Color {

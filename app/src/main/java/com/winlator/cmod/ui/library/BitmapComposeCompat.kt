@@ -86,6 +86,7 @@ import com.winlator.cmod.ui.ShellChrome
 import com.winlator.cmod.MainActivity
 import com.winlator.cmod.R
 import com.winlator.cmod.ui.theme.controlAccentColor
+import com.winlator.cmod.ui.theme.destructiveListColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.asImageBitmap as composeAsImageBitmap
@@ -918,7 +919,7 @@ internal fun LibraryActionTileCompat(
 ) {
     val tint = when {
         primary -> Color.White
-        destructive -> MaterialTheme.colorScheme.error
+        destructive -> destructiveListColor()
         else -> MaterialTheme.colorScheme.onSurface
     }
     Surface(

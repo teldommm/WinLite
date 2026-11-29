@@ -77,6 +77,7 @@ import com.winlator.cmod.R
 import com.winlator.cmod.ui.LandscapeScreenHeader
 import com.winlator.cmod.ui.PortraitMainHeader
 import com.winlator.cmod.ui.theme.controlAccentColor
+import com.winlator.cmod.ui.theme.destructiveListColor
 import com.winlator.cmod.ui.theme.ThemedDialog
 import com.winlator.cmod.ui.theme.accentSwitchColors
 import com.winlator.cmod.ui.theme.WinlatorThemePreferenceCard
@@ -484,8 +485,8 @@ private fun PresetChoiceRow(
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text(uiStr(R.string.ui_delete), color = MaterialTheme.colorScheme.error) },
-                        leadingIcon = { Icon(TablerIcons.Trash, null, tint = MaterialTheme.colorScheme.error) },
+                        text = { Text(uiStr(R.string.ui_delete), color = destructiveListColor()) },
+                        leadingIcon = { Icon(TablerIcons.Trash, null, tint = destructiveListColor()) },
                         onClick = {
                             actionsOpen = false
                             onAction(kind, selectedId, "remove")

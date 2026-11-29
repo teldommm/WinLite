@@ -61,6 +61,7 @@ import com.winlator.cmod.core.ExeIconExtractor
 import com.winlator.cmod.ui.LandscapeScreenHeader
 import com.winlator.cmod.ui.PortraitMainHeader
 import com.winlator.cmod.ui.theme.controlAccentColor
+import com.winlator.cmod.ui.theme.destructiveListColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -390,9 +391,9 @@ private fun FileRow(entry: FileEntryUiModel, callbacks: FileManagerCallbacks) {
                 onClick = { menuExpanded = false; callbacks.onRenameFile(entry.path) }
             )
             DropdownMenuItem(
-                text = { Text(uiStr(R.string.ui_delete), color = MaterialTheme.colorScheme.error) },
+                text = { Text(uiStr(R.string.ui_delete), color = destructiveListColor()) },
                 leadingIcon = {
-                    Icon(TablerIcons.Trash, null, tint = MaterialTheme.colorScheme.error)
+                    Icon(TablerIcons.Trash, null, tint = destructiveListColor())
                 },
                 onClick = { menuExpanded = false; callbacks.onDeleteFile(entry.path) }
             )
