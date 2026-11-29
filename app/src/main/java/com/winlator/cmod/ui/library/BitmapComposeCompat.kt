@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -66,6 +67,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -99,6 +102,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import com.winlator.cmod.ui.theme.SlidingPillHost
 import com.winlator.cmod.ui.theme.SlidingPillState
 import com.winlator.cmod.ui.theme.WinZMotion
@@ -236,7 +240,10 @@ internal fun LibraryRoot(
                     }
                     if (landscape && selection != null) {
                         BoxWithConstraints(Modifier.weight(.62f).padding(bottom = bottomPadding)) {
-                            val bannerHeight = minOf(224.dp, maxWidth / 2.1f, maxOf(76.dp, maxHeight - 104.dp))
+                            // A wide tablet can show a 16:9 banner. Leave room beneath it for
+                            // the game title, runtime and both actions on shorter displays.
+                            val bannerWidth = (maxWidth - 16.dp).coerceAtLeast(0.dp)
+                            val bannerHeight = minOf(bannerWidth * (9f / 16f), (maxHeight - 136.dp).coerceAtLeast(72.dp))
                             AnimatedContent(
                                 targetState = selection,
                                 contentKey = { it.id },
@@ -256,6 +263,9 @@ internal fun LibraryRoot(
 }
 
 private val LIBRARY_CHIP_SPACING = 8.dp
+private val LibraryHeaderActionWidth = 54.dp
+private const val LIBRARY_HEADER_FADE_IN_MS = 170
+private const val LIBRARY_HEADER_FADE_OUT_MS = 90
 
 @Composable
 private fun LibraryLandscapeHeader(activity: MainActivity?, grid: Boolean, query: String, cb: LibraryCallbacks) {
@@ -267,19 +277,22 @@ private fun LibraryLandscapeHeader(activity: MainActivity?, grid: Boolean, query
         LibraryHeaderActions(
             activity, grid, query, cb,
             modifier = Modifier.align(Alignment.CenterEnd).width(actionsWidth).height(ShellChrome.LandscapeHeaderHeight),
-            actionSize = minOf(39.dp, actionsWidth / 5)
+            actionSize = minOf(LibraryHeaderActionWidth, actionsWidth / 5)
         )
     }
 }
 
 @Composable
 private fun LibraryPortraitHeader(activity: MainActivity?, grid: Boolean, query: String, cb: LibraryCallbacks) {
-    LibraryHeaderActions(
-        activity, grid, query, cb,
-        modifier = Modifier.fillMaxWidth().height(ShellChrome.PortraitHeaderHeight),
-        actionSize = if (LocalConfiguration.current.screenWidthDp < 380) 34.dp else 38.dp,
-        showTitle = true
-    )
+    BoxWithConstraints(Modifier.fillMaxWidth().height(ShellChrome.PortraitHeaderHeight)) {
+        val actionsWidth = (maxWidth - 98.dp).coerceAtLeast(0.dp)
+        LibraryHeaderActions(
+            activity, grid, query, cb,
+            modifier = Modifier.fillMaxSize(),
+            actionSize = minOf(LibraryHeaderActionWidth, actionsWidth / 5),
+            showTitle = true
+        )
+    }
 }
 
 @Composable
@@ -293,12 +306,15 @@ private fun LibraryHeaderActions(
     showTitle: Boolean = false
 ) {
     var searchActive by LocalLibrarySearchActive.current
-    AnimatedContent(
-        targetState = searchActive,
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val transition = updateTransition(searchActive, label = "libraryHeader")
+    transition.AnimatedContent(
         modifier = modifier,
         contentAlignment = Alignment.CenterEnd,
-        transitionSpec = { fadeIn(tween(170)) togetherWith fadeOut(tween(90)) },
-        label = "libraryHeader"
+        transitionSpec = {
+            fadeIn(tween(LIBRARY_HEADER_FADE_IN_MS)) togetherWith fadeOut(tween(LIBRARY_HEADER_FADE_OUT_MS))
+        }
     ) { searching ->
         Row(
             modifier = Modifier.fillMaxSize(),
@@ -308,9 +324,17 @@ private fun LibraryHeaderActions(
             if (searching) {
                 LibraryTopIcon(TablerIcons.ArrowLeft, stringResource(R.string.ui_close_search), actionSize) {
                     searchActive = false
+                    keyboard?.hide()
+                    focusManager.clearFocus()
                     cb.onSearchQueryChanged("")
                 }
-                LibrarySearchField(query, cb::onSearchQueryChanged, Modifier.weight(1f).padding(start = 4.dp))
+                LibrarySearchField(
+                    query,
+                    cb::onSearchQueryChanged,
+                    active = searchActive,
+                    focusOnOpen = searchActive && transition.currentState && !transition.isRunning,
+                    modifier = Modifier.weight(1f).padding(start = 4.dp)
+                )
             } else {
                 if (showTitle) {
                     Text(
@@ -406,7 +430,10 @@ private fun OrientationToggleMenuItem(label: String, checked: Boolean, onClick: 
 // description: read by TalkBack (these buttons have no visible label).
 private fun LibraryTopIcon(icon: ImageVector, description: String, size: Dp, click: () -> Unit) {
     Box(
-        Modifier.size(width = size, height = 44.dp).clip(WinZShapes.Medium).clickable(onClick = click),
+        Modifier.size(width = size, height = 48.dp)
+            .padding(horizontal = if (size >= LibraryHeaderActionWidth) 3.dp else 0.dp)
+            .clip(WinZShapes.Medium)
+            .clickable(onClick = click),
         contentAlignment = Alignment.Center
     ) {
         Icon(icon, description, tint = MaterialTheme.colorScheme.onBackground.copy(alpha = .68f), modifier = Modifier.size(23.dp))
@@ -516,18 +543,19 @@ private fun CompactArtworkCard(
         ),
         shape = WinZShapes.Medium,
         color = fill,
+        contentColor = colors.onSurface,
         border = BorderStroke(1.dp, outline)
     ) {
         Row(
-            Modifier.fillMaxWidth().height(92.dp).padding(start = 12.dp),
+            Modifier.fillMaxWidth().height(92.dp).padding(start = 10.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             ArtworkCompat(
-                item.iconPath ?: item.coverPath ?: item.generatedCoverPath,
+                item.coverPath ?: item.bannerPath ?: item.iconPath,
                 item.fallbackIcon,
                 Modifier.size(68.dp).clip(WinZShapes.Small)
             )
-            Spacer(Modifier.width(9.dp))
+            Spacer(Modifier.width(13.dp))
             LibraryGameLabels(item, Modifier.weight(1f))
             if (showPlay) PlayCompat(item, cb)
             MenuButtonCompat(item, cb)
@@ -566,36 +594,39 @@ private fun LibraryPreviewCard(item: LibraryItem, cb: LibraryCallbacks, bannerHe
         modifier = Modifier.fillMaxWidth(),
         shape = WinZShapes.Large,
         color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, hairlineColor())
     ) {
-        Column(Modifier.padding(6.dp)) {
+        Column(Modifier.padding(8.dp)) {
             LibraryBanner(
                 item, cb,
                 Modifier.fillMaxWidth().height(bannerHeight).clip(WinZShapes.Medium)
             )
-            Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                LibraryGameLabels(item, Modifier.weight(1f), large = true)
-                MenuButtonCompat(item, cb)
-            }
-            Row(
-                Modifier.padding(start = 6.dp, end = 6.dp, bottom = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                PlayCompat(item, cb, showLabel = true)
-                Surface(
-                    onClick = { cb.onOpen(item.shortcutPath) },
-                    shape = WinZShapes.Small,
-                    color = Color.Transparent,
-                    border = BorderStroke(1.dp, hairlineColor())
+            Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 4.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    LibraryGameLabels(item, Modifier.weight(1f), large = true)
+                    MenuButtonCompat(item, cb)
+                }
+                Row(
+                    Modifier.padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        stringResource(R.string.ui_view_details),
-                        Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    PlayCompat(item, cb, showLabel = true)
+                    Surface(
+                        onClick = { cb.onOpen(item.shortcutPath) },
+                        shape = WinZShapes.Small,
+                        color = Color.Transparent,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        border = BorderStroke(1.dp, hairlineColor())
+                    ) {
+                        Box(
+                            Modifier.heightIn(min = LibraryPreviewActionHeight).padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            LibraryActionLabel(stringResource(R.string.ui_view_details))
+                        }
+                    }
                 }
             }
         }
@@ -657,6 +688,17 @@ private fun ArtworkCompat(path: String?, fallback: Bitmap?, modifier: Modifier) 
 }
 
 private val LibraryPlayBlue = Color(0xFF2464CC)
+private val LibraryPreviewActionHeight = 42.dp
+
+@Composable
+private fun LibraryActionLabel(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelLarge,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
+}
 
 @Composable
 private fun PlayCompat(item: LibraryItem, cb: LibraryCallbacks, showLabel: Boolean = false) {
@@ -668,12 +710,16 @@ private fun PlayCompat(item: LibraryItem, cb: LibraryCallbacks, showLabel: Boole
         contentColor = Color.White
     ) {
         Row(
-            modifier = if (showLabel) Modifier.height(38.dp).padding(horizontal = 12.dp) else Modifier.size(38.dp),
+            modifier = if (showLabel) {
+                Modifier.heightIn(min = LibraryPreviewActionHeight).padding(horizontal = 14.dp)
+            } else {
+                Modifier.size(38.dp)
+            },
             horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(TablerIcons.PlayerPlayFilled, if (showLabel) null else label, modifier = Modifier.size(18.dp))
-            if (showLabel) Text(label, style = MaterialTheme.typography.labelLarge)
+            if (showLabel) LibraryActionLabel(label)
         }
     }
 }
@@ -831,16 +877,29 @@ private fun LibraryActionTileCompat(
 }
 
 // Compact search field shared by both Library headers: 44dp tall so it fits the header band
-// (a Material OutlinedTextField is at least 56dp). Focuses itself when shown, so the keyboard
-// comes up right away.
+// (a Material OutlinedTextField is at least 56dp).
 @Composable
-private fun LibrarySearchField(query: String, onQueryChange: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun LibrarySearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    active: Boolean,
+    focusOnOpen: Boolean,
+    modifier: Modifier = Modifier
+) {
     val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(focusOnOpen) {
+        if (focusOnOpen) {
+            // Let the header finish its cross-fade before the keyboard can resize the viewport.
+            focusRequester.requestFocus()
+            keyboard?.show()
+        }
+    }
     val shape = WinZShapes.Medium
     BasicTextField(
         value = query,
         onValueChange = onQueryChange,
+        enabled = active,
         singleLine = true,
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
         cursorBrush = SolidColor(controlAccentColor()),
