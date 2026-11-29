@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -432,12 +433,11 @@ private fun PortraitDetail(
     val background = MaterialTheme.colorScheme.background
     BoxWithConstraints(Modifier.fillMaxSize().background(background)) {
         val extraTextHeight = 88.dp * (LocalDensity.current.fontScale - 1f).coerceAtLeast(0f)
-        val artworkHeight = (maxWidth * 0.78f).coerceIn(224.dp, 460.dp) + extraTextHeight
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Box(Modifier.fillMaxWidth().height(artworkHeight).background(MaterialTheme.colorScheme.surface)) {
+        val minArtworkHeight = (maxWidth * 0.78f).coerceIn(224.dp, 460.dp) + extraTextHeight
+        val viewportHeight = maxHeight
+        val bottomPadding = if (maxWidth >= 600.dp) 54.dp else 18.dp
+        Layout(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()), content = {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
                 if (artwork != null) {
                     DetailArtwork(
                         artwork, artworkKey, coverOnly, coverIsUser,
@@ -484,14 +484,23 @@ private fun PortraitDetail(
             Column(
                 Modifier.widthIn(max = 720.dp).fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-                    .padding(start = 18.dp, end = 18.dp, bottom = 14.dp),
+                    .padding(start = 18.dp, end = 18.dp, bottom = bottomPadding),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 DetailStats(detailStatEntries(stats), columns = 2, onArtwork = false)
                 DetailPlayButton(callbacks::onPlay, Modifier.fillMaxWidth(), 54.dp)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items.forEach { DetailAction(it, Modifier.fillMaxWidth(), minHeight = 48.dp) }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items.forEach { DetailAction(it, Modifier.fillMaxWidth()) }
                 }
+            }
+        }) { (artworkContent, detailsContent), constraints ->
+            // Grow the artwork on tall screens. When the content needs more room, scroll the whole page.
+            val details = detailsContent.measure(constraints.copy(minWidth = 0, minHeight = 0))
+            val artworkHeight = maxOf(minArtworkHeight.roundToPx(), viewportHeight.roundToPx() - details.height)
+            val artwork = artworkContent.measure(Constraints.fixed(constraints.maxWidth, artworkHeight))
+            layout(constraints.maxWidth, artwork.height + details.height) {
+                artwork.placeRelative(0, 0)
+                details.placeRelative((constraints.maxWidth - details.width) / 2, artwork.height)
             }
         }
     }
@@ -602,7 +611,7 @@ private fun DetailStatContent(entry: StatEntry, labelColor: Color, valueColor: C
 
 // Full-width row of the portrait list: theme surface and outline; only a destructive row is red.
 @Composable
-internal fun DetailAction(item: DetailActionItem, modifier: Modifier, minHeight: Dp = 54.dp) {
+internal fun DetailAction(item: DetailActionItem, modifier: Modifier) {
     val tint = if (item.destructive) destructiveColor() else MaterialTheme.colorScheme.onSurface
     Surface(
         onClick = item.onClick,
@@ -614,7 +623,7 @@ internal fun DetailAction(item: DetailActionItem, modifier: Modifier, minHeight:
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = minHeight).padding(horizontal = 14.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(item.icon, null)
