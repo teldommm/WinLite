@@ -26,6 +26,7 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
     public static final float MAX_CURSOR_SPEED = 2.0f;
     private float cursorSpeed = 1.0f;
     private int themeColor = 0;
+    private int fillColor = 0;
     private final ArrayList<ControlElement> elements = new ArrayList<>();
     private final ArrayList<ExternalController> controllers = new ArrayList<>();
     private final List<ControlElement> immutableElements = Collections.unmodifiableList(elements);
@@ -70,6 +71,14 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
 
     public void setThemeColor(int themeColor) {
         this.themeColor = themeColor;
+    }
+
+    public int getFillColor() {
+        return fillColor;
+    }
+
+    public void setFillColor(int color) {
+        fillColor = color;
     }
 
     public boolean isVirtualGamepad() {
@@ -148,6 +157,7 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
             data.put("name", name);
             data.put("cursorSpeed", Float.valueOf(cursorSpeed));
             if (themeColor != 0) data.put("themeColor", themeColor);
+            if (fillColor != 0) data.put("fillColor", fillColor);
 
             JSONArray elementsJSONArray = new JSONArray();
             if (!elementsLoaded && file.isFile()) {
@@ -277,6 +287,7 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
         try {
             JSONObject profileJSONObject = new JSONObject(FileUtils.readString(file));
             if (profileJSONObject.has("themeColor")) themeColor = profileJSONObject.getInt("themeColor");
+            fillColor = profileJSONObject.optInt("fillColor", 0);
             JSONArray elementsJSONArray = profileJSONObject.getJSONArray("elements");
             for (int i = 0; i < elementsJSONArray.length(); i++) {
                 JSONObject elementJSONObject = elementsJSONArray.getJSONObject(i);
@@ -318,8 +329,10 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
             if (elementJSONObject.has("orientation")) element.setOrientation((byte)elementJSONObject.getInt("orientation"));
             if (elementJSONObject.has("opacity")) element.setOpacity((float)elementJSONObject.getDouble("opacity"));
             if (elementJSONObject.has("customColor")) element.setCustomColor(elementJSONObject.getInt("customColor"));
+            element.setCustomFillColor(elementJSONObject.optInt("fillColor", 0));
             if (elementJSONObject.has("mouseMoveMode")) element.setMouseMoveMode(elementJSONObject.getBoolean("mouseMoveMode"));
             element.setSwipeable(elementJSONObject.optBoolean("swipeable", false));
+            element.setTouchThrough(elementJSONObject.optBoolean("touchThrough", false));
             element.setDynamicStick(elementJSONObject.optBoolean("dynamicStick", false));
             element.setZoneScale((float) elementJSONObject.optDouble("zoneScale", ControlElement.DEFAULT_ZONE_SCALE));
             element.setFollowSpeed((float) elementJSONObject.optDouble("followSpeed", ControlElement.DEFAULT_FOLLOW_SPEED));

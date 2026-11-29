@@ -3,7 +3,9 @@ package com.winlator.cmod.ui.inputcontrols
 import com.winlator.cmod.ui.theme.accentSliderColors
 import com.winlator.cmod.R
 import com.winlator.cmod.ui.theme.RevealSection
+import com.winlator.cmod.ui.theme.WinZMotion
 import com.winlator.cmod.ui.uiStr
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import android.graphics.Bitmap
@@ -55,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -115,6 +118,7 @@ data class ControlElementSettingsModel(
     val opacityPercent: Int,
     val colorOptions: List<Int>,
     val selectedColor: Int,
+    val selectedFillColor: Int,
     val showToggleSwitch: Boolean,
     val toggleSwitch: Boolean,
     // mouseMoveMode is only read in the BUTTON touch paths.
@@ -130,6 +134,7 @@ data class ControlElementSettingsModel(
     val showSwipeable: Boolean,
     val swipeable: Boolean,
     val swipeableBlocked: Boolean,
+    val touchThrough: Boolean,
     val showTextAndIcon: Boolean,
     val text: String,
     val icons: List<ControlElementIcon>,
@@ -229,11 +234,14 @@ internal fun ColumnScope.ControlElementSettingsPanelContent(
         }
 
         Spacer(Modifier.height(10.dp))
-        SidebarCaption(uiStr(R.string.ui_color))
-        Spacer(Modifier.height(8.dp))
-        ColorSwatchGrid(model.colorOptions, model.selectedColor, cb::onColorSelected)
-        Spacer(Modifier.height(10.dp))
-        HexColorField(model.selectedColor, cb::onColorSelected)
+        ControlColorsPicker(
+            model.colorOptions,
+            model.selectedColor,
+            model.selectedFillColor,
+            uiStr(R.string.ui_color_from_profile),
+            cb::onColorSelected,
+            cb::onFillColorSelected
+        )
 
         RevealSection(visible = model.showToggleSwitch) {
             Spacer(Modifier.height(10.dp))
@@ -244,7 +252,25 @@ internal fun ColumnScope.ControlElementSettingsPanelContent(
         }
         RevealSection(visible = model.showSwipeable) {
             if (!model.showToggleSwitch) Spacer(Modifier.height(10.dp))
-            SettingSwitchRow(uiStr(R.string.ui_swipe_between_buttons), model.swipeable, cb::onSwipeableChanged)
+            SettingSwitchRow(
+                uiStr(R.string.ui_swipe_between_buttons),
+                model.swipeable,
+                cb::onSwipeableChanged,
+                enabled = !model.showToggleSwitch || !model.touchThrough || model.swipeableBlocked
+            )
+            RevealSection(visible = model.showToggleSwitch) {
+                SettingSwitchRow(
+                    uiStr(R.string.ui_touch_through),
+                    model.touchThrough,
+                    cb::onTouchThroughChanged,
+                    enabled = !model.swipeableBlocked || model.touchThrough
+                )
+                Text(
+                    uiStr(if (model.swipeableBlocked) R.string.ui_touch_through_unavailable else R.string.ui_touch_through_description),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
 
         RevealSection(visible = model.showTextAndIcon) {
@@ -369,9 +395,88 @@ private fun PercentSlider(
     }
 }
 
-// Also used by the toolbar's scheme-color dropdown (ControlsEditorOverlay).
 @Composable
-internal fun ColorSwatchGrid(colors: List<Int>, selectedColor: Int, onSelected: (Int) -> Unit) {
+internal fun ControlColorsPicker(
+    options: List<Int>,
+    symbolColor: Int,
+    fillColor: Int,
+    defaultLabel: String,
+    onSymbolColor: (Int) -> Unit,
+    onFillColor: (Int) -> Unit
+) {
+    val swatches = remember(options) { options.filter { it != 0 } }
+    // Keep only one palette open, including in the toolbar's compact profile menu.
+    var expanded by remember { mutableStateOf<Int?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        ControlColorRow(uiStr(R.string.ui_symbol_color), symbolColor, defaultLabel, expanded == 0) {
+            expanded = if (expanded == 0) null else 0
+        }
+        RevealSection(visible = expanded == 0) {
+            ColorPickerPalette(swatches, symbolColor, defaultLabel, onSymbolColor)
+        }
+        ControlColorRow(uiStr(R.string.ui_fill_color), fillColor, defaultLabel, expanded == 1) {
+            expanded = if (expanded == 1) null else 1
+        }
+        RevealSection(visible = expanded == 1) {
+            ColorPickerPalette(swatches, fillColor, defaultLabel, onFillColor)
+        }
+    }
+}
+
+@Composable
+private fun ControlColorRow(label: String, color: Int, defaultLabel: String, expanded: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val shape = MaterialTheme.shapes.small
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = WinZMotion.standard(),
+        label = "color picker chevron"
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.surfaceVariant)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+        if (color != 0) {
+            Box(Modifier.size(14.dp).clip(CircleShape).background(Color(color))
+                .border(1.dp, colors.outlineVariant, CircleShape))
+        }
+        Text(
+            if (color == 0) defaultLabel else String.format("#%06X", color and 0xFFFFFF),
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.onSurfaceVariant
+        )
+        Icon(
+            TablerIcons.ChevronDown, contentDescription = null, tint = colors.onSurfaceVariant,
+            modifier = Modifier.size(16.dp).rotate(chevronRotation)
+        )
+    }
+}
+
+@Composable
+private fun ColorPickerPalette(options: List<Int>, color: Int, defaultLabel: String, onColor: (Int) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        HexColorField(color, defaultLabel, onColor)
+        RevealSection(visible = color != 0) {
+            Text(
+                defaultLabel,
+                color = controlAccentColor(),
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.clickable(role = Role.Button) { onColor(0) }.padding(vertical = 6.dp)
+            )
+        }
+        ColorSwatchGrid(options, color, onColor)
+    }
+}
+
+@Composable
+private fun ColorSwatchGrid(colors: List<Int>, selectedColor: Int, onSelected: (Int) -> Unit) {
     val perRow = 8
     val accent = controlAccentColor()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -397,10 +502,9 @@ internal fun ColorSwatchGrid(colors: List<Int>, selectedColor: Int, onSelected: 
 }
 
 // "#RRGGBB" entry next to the palette (from WinLite's color picker). Applies as soon as six
-// valid hex digits are in; anything shorter or invalid just waits. Empty = the default color
-// (same as the palette's first swatch). Resyncs whenever the color changes elsewhere.
+// valid hex digits are in; anything shorter or invalid just waits. Empty resets the color.
 @Composable
-internal fun HexColorField(color: Int, onColor: (Int) -> Unit) {
+private fun HexColorField(color: Int, defaultLabel: String, onColor: (Int) -> Unit) {
     val accent = controlAccentColor()
     val formatted = if (color == 0) "" else String.format("%06X", color and 0xFFFFFF)
     var text by remember(color) { mutableStateOf(formatted) }
@@ -428,7 +532,7 @@ internal fun HexColorField(color: Int, onColor: (Int) -> Unit) {
             },
             singleLine = true,
             prefix = { Text("#", color = MaterialTheme.colorScheme.onSurfaceVariant) },
-            placeholder = { Text(uiStr(R.string.ui_default)) },
+            placeholder = { Text(defaultLabel) },
             textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = WinZMonoFontFamily),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Done),
             shape = MaterialTheme.shapes.small,
@@ -445,16 +549,18 @@ internal fun HexColorField(color: Int, onColor: (Int) -> Unit) {
 }
 
 @Composable
-private fun SettingSwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun SettingSwitchRow(
+    label: String, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true
+) {
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(end = 8.dp))
-        Switch(checked = checked, onCheckedChange = null, colors = accentSwitchColors())
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled, colors = accentSwitchColors())
     }
 }
 

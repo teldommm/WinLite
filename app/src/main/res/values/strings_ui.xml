@@ -273,9 +273,16 @@
     <string name="ui_zone_size">Zone Size</string>
     <string name="ui_follow_speed">Follow Speed</string>
     <string name="ui_color">Color</string>
+    <string name="ui_profile_colors">Profile colors</string>
+    <string name="ui_symbol_color">Symbol color</string>
+    <string name="ui_fill_color">Fill color</string>
+    <string name="ui_color_from_profile">From profile</string>
     <string name="ui_toggle_switch">Toggle Switch</string>
     <string name="ui_relative_mouse_move">Relative Mouse Move</string>
     <string name="ui_swipe_between_buttons">Swipe Between Buttons</string>
+    <string name="ui_touch_through">Touch Through</string>
+    <string name="ui_touch_through_description">Drag to move the camera while holding this button. Takes priority over Swipe Between Buttons.</string>
+    <string name="ui_touch_through_unavailable">Turn off Toggle Switch and Relative Mouse Move to use Touch Through.</string>
     <string name="ui_custom_text">Custom Text</string>
     <string name="ui_icon">Icon</string>
     <string name="ui_browse_2026">Browse\u2026</string>

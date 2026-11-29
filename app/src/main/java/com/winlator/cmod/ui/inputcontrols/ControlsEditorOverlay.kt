@@ -72,6 +72,7 @@ interface ControlsEditorActions {
     // The Activity builds the settings model for the selected element and calls showSettings().
     fun onOpenSettings()
     fun onSchemeColorSelected(color: Int)
+    fun onSchemeFillColorSelected(color: Int)
     // Switch the editor to another profile (chosen from the toolbar's profile menu).
     fun onSelectProfile(profileId: Int)
 }
@@ -95,6 +96,7 @@ class ControlsEditorOverlay(
     currentProfileId: Int,
     private val schemeColors: List<Int>,
     schemeColor: Int,
+    schemeFillColor: Int,
     private val actions: ControlsEditorActions,
     private val settingsCallbacks: ControlElementSettingsCallbacks,
     // Shows a Done button at the end of the toolbar when the host supplies an exit action.
@@ -109,6 +111,7 @@ class ControlsEditorOverlay(
     private val hasSelection = mutableStateOf(false)
     private val undoAvailable = mutableStateOf(false)
     private val schemeColorState = mutableIntStateOf(schemeColor)
+    private val schemeFillColorState = mutableIntStateOf(schemeFillColor)
     private val panelOpen = mutableStateOf(false)
     // Last model shown, kept while the panel animates out.
     private val panelModel = mutableStateOf<ControlElementSettingsModel?>(null)
@@ -158,6 +161,7 @@ class ControlsEditorOverlay(
                         settingsOpen = panelOpen.value,
                         schemeColors = schemeColors,
                         schemeColor = schemeColorState.intValue,
+                        schemeFillColor = schemeFillColorState.intValue,
                         onDragEvent = this@ControlsEditorOverlay::handleToolbarDrag,
                         onAdd = actions::onAddElement,
                         onRemove = actions::onRemoveElement,
@@ -167,6 +171,10 @@ class ControlsEditorOverlay(
                         onSchemeColor = { color ->
                             schemeColorState.intValue = color
                             actions.onSchemeColorSelected(color)
+                        },
+                        onSchemeFillColor = { color ->
+                            schemeFillColorState.intValue = color
+                            actions.onSchemeFillColorSelected(color)
                         },
                         onDone = onExit?.let { exit -> { exit.run() } }
                     )
@@ -221,9 +229,10 @@ class ControlsEditorOverlay(
     // ---------- Java-facing API ----------
 
     // After the Activity has switched profiles.
-    fun setProfile(profileId: Int, schemeColor: Int) {
+    fun setProfile(profileId: Int, schemeColor: Int, schemeFillColor: Int) {
         currentProfileIdState.intValue = profileId
         schemeColorState.intValue = schemeColor
+        schemeFillColorState.intValue = schemeFillColor
         hasSelection.value = false
         undoAvailable.value = false
         panelOpen.value = false
@@ -413,6 +422,7 @@ private fun EditorToolbar(
     settingsOpen: Boolean,
     schemeColors: List<Int>,
     schemeColor: Int,
+    schemeFillColor: Int,
     onDragEvent: (MotionEvent) -> Boolean,
     onAdd: () -> Unit,
     onRemove: () -> Unit,
@@ -420,6 +430,7 @@ private fun EditorToolbar(
     onUndo: () -> Unit,
     onSettings: () -> Unit,
     onSchemeColor: (Int) -> Unit,
+    onSchemeFillColor: (Int) -> Unit,
     onDone: (() -> Unit)?
 ) {
     val colors = MaterialTheme.colorScheme
@@ -482,21 +493,18 @@ private fun EditorToolbar(
             Box {
                 ToolbarButton(TablerIcons.Palette, uiStr(R.string.ui_scheme_color), iconSize = 20.dp, active = schemeOpen) { schemeOpen = true }
                 SidebarMenu(expanded = schemeOpen, onDismissRequest = { schemeOpen = false }) {
-                    Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    Column(Modifier.width(290.dp).padding(horizontal = 12.dp, vertical = 6.dp)) {
                         Text(
-                            uiStr(R.string.ui_scheme_color_2),
+                            uiStr(R.string.ui_profile_colors),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.onSurface
                         )
                         Spacer(Modifier.height(10.dp))
-                        ColorSwatchGrid(schemeColors, schemeColor) { color ->
-                            schemeOpen = false
-                            onSchemeColor(color)
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        // Typing keeps the menu open; tapping a swatch closes it.
-                        Box(Modifier.width(250.dp)) { HexColorField(schemeColor, onSchemeColor) }
+                        ControlColorsPicker(
+                            schemeColors, schemeColor, schemeFillColor, uiStr(R.string.ui_default),
+                            onSchemeColor, onSchemeFillColor
+                        )
                     }
                 }
             }

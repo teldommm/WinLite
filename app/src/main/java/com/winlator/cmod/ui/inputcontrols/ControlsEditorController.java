@@ -124,6 +124,7 @@ public final class ControlsEditorController {
                 profile.id,
                 schemeColors,
                 profile.getThemeColor(),
+                profile.getFillColor(),
                 new ControlsEditorActions() {
                     @Override
                     public void onAddElement() {
@@ -173,6 +174,13 @@ public final class ControlsEditorController {
                     @Override
                     public void onSchemeColorSelected(int color) {
                         ControlsEditorController.this.profile.setThemeColor(color);
+                        ControlsEditorController.this.profile.save();
+                        inputControlsView.invalidate();
+                    }
+
+                    @Override
+                    public void onSchemeFillColorSelected(int color) {
+                        ControlsEditorController.this.profile.setFillColor(color);
                         ControlsEditorController.this.profile.save();
                         inputControlsView.invalidate();
                     }
@@ -296,7 +304,7 @@ public final class ControlsEditorController {
         pendingIconElement = null;
         profile = next;
         inputControlsView.setProfile(profile);
-        overlay.setProfile(profile.id, profile.getThemeColor());
+        overlay.setProfile(profile.id, profile.getThemeColor(), profile.getFillColor());
         inputControlsView.invalidate();
     }
 
@@ -431,6 +439,15 @@ public final class ControlsEditorController {
             }
 
             @Override
+            public void onFillColorSelected(int color) {
+                ControlElement e = target();
+                if (e == null) return;
+                startEdit(e);
+                e.setCustomFillColor(color);
+                commit(e);
+            }
+
+            @Override
             public void onToggleSwitchChanged(boolean enabled) {
                 ControlElement e = target();
                 if (e == null) return;
@@ -490,6 +507,15 @@ public final class ControlsEditorController {
                 if (e == null) return;
                 startEdit(e);
                 e.setSwipeable(enabled);
+                commit(e);
+            }
+
+            @Override
+            public void onTouchThroughChanged(boolean enabled) {
+                ControlElement e = target();
+                if (e == null) return;
+                startEdit(e);
+                e.setTouchThrough(enabled);
                 commit(e);
             }
 
@@ -634,6 +660,7 @@ public final class ControlsEditorController {
                 Math.round(element.getOpacity() * 100),
                 colorList,
                 element.getCustomColor(),
+                element.getCustomFillColor(),
                 showToggleSwitch,
                 element.isToggleSwitch(),
                 showMouseMoveMode,
@@ -645,6 +672,7 @@ public final class ControlsEditorController {
                 showSwipeable,
                 element.isSwipeable(),
                 swipeableBlocked,
+                element.isTouchThrough(),
                 showTextAndIcon,
                 text != null ? text : "",
                 buildIconList(element),

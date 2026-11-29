@@ -244,6 +244,7 @@ public class InputControlsView extends View {
 
 
     public void setEditMode(boolean editMode) {
+        if (editMode && !this.editMode) releaseTouchThroughButtons();
         this.editMode = editMode;
         if (editMode) {
             canvasColors = EditorCanvasColors.resolve(getContext());
@@ -598,6 +599,7 @@ public class InputControlsView extends View {
     }
 
     public synchronized void setProfile(ControlsProfile profile) {
+        if (profile != this.profile) releaseTouchThroughButtons();
         ControlElement previousSelection = selectedElement;
         if (editMode) {
             // Switching profiles inside the editor: land any glide on the old profile first,
@@ -670,6 +672,7 @@ public class InputControlsView extends View {
 
     @Override
     protected void onDetachedFromWindow() {
+        releaseTouchThroughButtons();
         stopMouseMoveThread();
         autoHideHandler.removeCallbacks(concealRunnable);
         super.onDetachedFromWindow();
@@ -1029,9 +1032,13 @@ public class InputControlsView extends View {
                     float y = event.getY(actionIndex);
 
                     boolean hapticPlayed = false;
+                    boolean touchThrough = false;
+                    boolean relativeMouseButton = false;
                     for (ControlElement element : profile.getElements()) {
                         if (element.handleTouchDown(pointerId, x, y)) {
                             handled = true;
+                            touchThrough |= element.isTouchThroughEnabled();
+                            relativeMouseButton |= element.getType() == ControlElement.Type.BUTTON && element.isMouseMoveMode();
                             // One pulse per touch even if overlapping elements both took it.
                             // D-pads report their own (per direction) from ControlElement.
                             if (!hapticPlayed) {
@@ -1054,6 +1061,10 @@ public class InputControlsView extends View {
                             }
                         }
                     }
+                    if (touchThrough && !relativeMouseButton && touchpadView != null
+                            && !event.isFromSource(InputDevice.SOURCE_MOUSE)) {
+                        touchpadView.beginButtonCameraDrag(pointerId, x, y);
+                    }
                     if (!handled) forwardToTouchpad(event);
                     else syncCapturedPointers();
                     break;
@@ -1071,6 +1082,7 @@ public class InputControlsView extends View {
                         for (ControlElement element : profile.getElements()) {
                             if (element.handleTouchMove(pid, x, y)) pointerHandled = true;
                         }
+                        if (touchpadView != null && touchpadView.moveButtonCameraDrag(pid, x, y)) pointerHandled = true;
                         if (!pointerHandled) anyUnhandled = true;
                     }
                     if (anyUnhandled) forwardToTouchpad(event);
@@ -1083,6 +1095,7 @@ public class InputControlsView extends View {
                     break;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_POINTER_UP:
+                    if (touchpadView != null) touchpadView.endButtonCameraDrag(pointerId);
                     for (ControlElement element : profile.getElements()) if (element.handleTouchUp(pointerId)) handled = true;
                     if (!handled) forwardToTouchpad(event);
                     else syncCapturedPointers();
@@ -1446,7 +1459,19 @@ public class InputControlsView extends View {
         touchpadView.setPointerIdsToIgnore(capturedPointerIds);
     }
 
+    private void releaseTouchThroughButtons() {
+        if (touchpadView != null) touchpadView.clearButtonCameraDrags();
+        if (profile == null) return;
+        for (ControlElement element : profile.getElements()) {
+            if (element.isTouchThroughEnabled() && element.isCapturingAnyPointer()) {
+                element.handleTouchUp(element.getCurrentPointerId());
+            }
+        }
+        syncCapturedPointers();
+    }
+
     private void releaseStaleElements() {
+        if (touchpadView != null) touchpadView.clearButtonCameraDrags();
         if (profile == null) return;
         for (ControlElement element : profile.getElements()) {
             int id = element.getCurrentPointerId();
@@ -1456,6 +1481,7 @@ public class InputControlsView extends View {
     }
 
     private void forwardToTouchpad(MotionEvent event) {
+        if (touchpadView == null) return;
         syncCapturedPointers();
         touchpadView.onTouchEvent(event);
     }

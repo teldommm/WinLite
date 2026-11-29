@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.util.Log;
+import android.util.SparseArray;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.InputDevice;
@@ -709,51 +710,70 @@ public class TouchpadView extends View {
 
     // Mouse-move buttons (ControlElement BUTTON with mouseMoveMode) drag the cursor like a
     // finger on the touch area, so they share the Cursor Speed.
-    private float lastMouseMoveX;
-    private float lastMouseMoveY;
-    private final MotionAccumulator mouseMoveMotion = new MotionAccumulator();
-    private float lastMouseMoveRawX;
-    private float lastMouseMoveRawY;
-    private PointerAccel mouseMoveAccel;
+    private MouseDrag relativeMouseDrag;
+    private final SparseArray<MouseDrag> buttonCameraDrags = new SparseArray<>();
 
     public void mouseMove(float x, float y, int action) {
-        if (mouseMoveAccel == null) mouseMoveAccel = new PointerAccel(density);
-        float[] transformedPoint = XForm.transformPoint(xform, x, y);
-        float tx = transformedPoint[0];
-        float ty = transformedPoint[1];
+        if (action == MotionEvent.ACTION_DOWN) {
+            relativeMouseDrag = new MouseDrag(x, y);
+        } else if (action == MotionEvent.ACTION_MOVE && relativeMouseDrag != null) {
+            relativeMouseDrag.move(x, y);
+        }
+    }
 
-        switch (action) {
-            case MotionEvent.ACTION_DOWN:
-                lastMouseMoveX = tx;
-                lastMouseMoveY = ty;
-                lastMouseMoveRawX = x;
-                lastMouseMoveRawY = y;
-                mouseMoveMotion.reset();
-                mouseMoveAccel.reset(android.os.SystemClock.uptimeMillis());
-                break;
-            case MotionEvent.ACTION_MOVE: {
-                float gain = mouseMoveAccel.gain(x - lastMouseMoveRawX, y - lastMouseMoveRawY, android.os.SystemClock.uptimeMillis());
-                lastMouseMoveRawX = x;
-                lastMouseMoveRawY = y;
-                mouseMoveMotion.add((tx - lastMouseMoveX) * sensitivity * gain,
-                                    (ty - lastMouseMoveY) * sensitivity * gain);
-                int dx = mouseMoveMotion.x();
-                int dy = mouseMoveMotion.y();
-                lastMouseMoveX = tx;
-                lastMouseMoveY = ty;
+    // The control still owns this pointer. Only movement reaches the game through this
+    // path, so the trackpad's taps, long presses and two-finger scrolling cannot consume it.
+    void beginButtonCameraDrag(int pointerId, float x, float y) {
+        buttonCameraDrags.put(pointerId, new MouseDrag(x, y));
+    }
 
-                if (dx != 0 || dy != 0) {
-                    if (xServer.isRelativeMouseMovement())
-                        xServer.getWinHandler().mouseEvent(MouseEventFlags.MOVE, dx, dy, 0);
-                    else
-                        xServer.injectPointerMoveDelta(dx, dy);
-                }
-                break;
+    boolean moveButtonCameraDrag(int pointerId, float x, float y) {
+        MouseDrag drag = buttonCameraDrags.get(pointerId);
+        if (drag == null) return false;
+        drag.move(x, y);
+        return true;
+    }
+
+    void endButtonCameraDrag(int pointerId) {
+        buttonCameraDrags.remove(pointerId);
+    }
+
+    void clearButtonCameraDrags() {
+        buttonCameraDrags.clear();
+    }
+
+    private final class MouseDrag {
+        private float lastX, lastY;
+        private float lastRawX, lastRawY;
+        private final MotionAccumulator motion = new MotionAccumulator();
+        private final PointerAccel accel = new PointerAccel(density);
+
+        MouseDrag(float x, float y) {
+            float[] point = XForm.transformPoint(xform, x, y);
+            lastX = point[0];
+            lastY = point[1];
+            lastRawX = x;
+            lastRawY = y;
+            accel.reset(android.os.SystemClock.uptimeMillis());
+        }
+
+        void move(float x, float y) {
+            float[] point = XForm.transformPoint(xform, x, y);
+            float gain = accel.gain(x - lastRawX, y - lastRawY, android.os.SystemClock.uptimeMillis());
+            lastRawX = x;
+            lastRawY = y;
+            motion.add((point[0] - lastX) * sensitivity * gain, (point[1] - lastY) * sensitivity * gain);
+            int dx = motion.x();
+            int dy = motion.y();
+            lastX = point[0];
+            lastY = point[1];
+
+            if (dx == 0 && dy == 0) return;
+            if (xServer.isRelativeMouseMovement()) {
+                xServer.getWinHandler().mouseEvent(MouseEventFlags.MOVE, dx, dy, 0);
+            } else {
+                xServer.injectPointerMoveDelta(dx, dy);
             }
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-            default:
-                break;
         }
     }
 

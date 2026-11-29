@@ -86,7 +86,9 @@ public class ControlElement {
     // presses that one without lifting). Off by default for every element, including all
     // existing profiles: it is only written to / read from JSON when turned on.
     private boolean swipeable = false;
+    private boolean touchThrough;
     private float opacity = 1.0f;
+    private int customFillColor = 0;
     private int customColor = 0; 
     private ColorFilter themeColorFilter = null;
     private int themeColorFilterColor = 1; 
@@ -388,11 +390,23 @@ public class ControlElement {
         this.swipeable = swipeable;
     }
 
+    public boolean isTouchThrough() {
+        return touchThrough;
+    }
+
+    public void setTouchThrough(boolean enabled) {
+        touchThrough = enabled;
+    }
+
+    public boolean isTouchThroughEnabled() {
+        return touchThrough && type == Type.BUTTON && !toggleSwitch && !mouseMoveMode;
+    }
+
     // Whether this element takes part in sliding right now. Toggle switches and relative-mouse
     // buttons are left out even when the flag is on: sliding off a toggle would flip it, and a
     // relative-mouse button uses the finger's movement itself.
     public boolean isSwipeEnabled() {
-        if (!swipeable) return false;
+        if (!swipeable || isTouchThroughEnabled()) return false;
         if (type == Type.D_PAD) return true;
         return type == Type.BUTTON && !toggleSwitch && !mouseMoveMode;
     }
@@ -525,6 +539,14 @@ public class ControlElement {
 
     public void setCustomColor(int customColor) {
         this.customColor = customColor;
+    }
+
+    public int getCustomFillColor() {
+        return customFillColor;
+    }
+
+    public void setCustomFillColor(int color) {
+        customFillColor = color;
     }
 
     public Rect getBoundingBox() {
@@ -694,6 +716,12 @@ public class ControlElement {
         return schemeColor != 0 ? schemeColor : DEFAULT_ACCENT;
     }
 
+    private int getFillColor() {
+        if (customFillColor != 0) return customFillColor;
+        ControlsProfile profile = inputControlsView.getProfile();
+        return profile != null ? profile.getFillColor() : 0;
+    }
+
     private static int tintSurface(int base, int accent, float strength) {
         // Keep the neutral palette for both Default and the explicit white swatch.
         int opaqueAccent = accent | 0xff000000;
@@ -742,52 +770,59 @@ public class ControlElement {
         return Math.max(1f, inputControlsView.getSnappingSize() * 0.10f);
     }
 
-    private int getSurfaceFill(int accent, boolean active) {
-        return active ? withAlpha(tintSurface(PRESSED_SURFACE, accent, 0.35f), PRESSED_SURFACE_ALPHA)
-                : withAlpha(DARK_SURFACE, SURFACE_ALPHA);
+    private int getSurfaceFill(int accent, int fillColor, boolean active) {
+        if (active) {
+            return withAlpha(tintSurface(PRESSED_SURFACE, accent, fillColor, 0.35f), PRESSED_SURFACE_ALPHA);
+        }
+        return withAlpha(fillColor != 0 ? fillColor : DARK_SURFACE, SURFACE_ALPHA);
     }
 
-    private int getSurfaceOutline(int accent, boolean active) {
-        return withAlpha(tintSurface(SOFT_OUTLINE, accent, 0.55f),
+    private static int tintSurface(int base, int legacyAccent, int fillColor, float strength) {
+        return fillColor == 0 ? tintSurface(base, legacyAccent, strength)
+                : ColorUtils.blendARGB(base, fillColor | 0xff000000, strength);
+    }
+
+    private int getSurfaceOutline(int accent, int fillColor, boolean active) {
+        return withAlpha(tintSurface(SOFT_OUTLINE, accent, fillColor, 0.55f),
                 active ? PRESSED_OUTLINE_ALPHA : OUTLINE_ALPHA);
     }
 
-    private void drawPressedHalo(Canvas canvas, Paint paint, float radius, int accent, boolean active) {
+    private void drawPressedHalo(Canvas canvas, Paint paint, float radius, int accent, int fillColor, boolean active) {
         if (!active || currentPointerId == -1 || inputControlsView.isEditMode()) return;
 
         float sigma = inputControlsView.getSnappingSize() * PRESSED_HALO_SIGMA_RATIO;
-        int color = withAlpha(tintSurface(PRESSED_HALO, accent, 0.55f), PRESSED_HALO_ALPHA);
+        int color = withAlpha(tintSurface(PRESSED_HALO, accent, fillColor, 0.55f), PRESSED_HALO_ALPHA);
         ButtonEdgeGradient.drawPressedHalo(canvas, paint, surfaceBounds, radius, sigma, color);
     }
 
     private void drawSurfaceRoundRect(Canvas canvas, float left, float top, float right, float bottom,
-                                      float radius, int accent, boolean active) {
+                                      float radius, int accent, int fillColor, boolean active) {
         Paint paint = inputControlsView.getPaint();
-        int fill = getSurfaceFill(accent, active);
+        int fill = getSurfaceFill(accent, fillColor, active);
         setupPaint(paint, Paint.Style.FILL, fill, 0);
         surfaceBounds.set(left, top, right, bottom);
-        drawPressedHalo(canvas, paint, radius, accent, active);
+        drawPressedHalo(canvas, paint, radius, accent, fillColor, active);
         canvas.drawRoundRect(left, top, right, bottom, radius, radius, paint);
         if (type == Type.BUTTON || type == Type.D_PAD) {
             ButtonEdgeGradient.draw(canvas, paint, surfaceBounds, radius, fill,
                     withAlpha(fill, ButtonEdgeGradient.EDGE_ALPHA) >>> 24);
         }
-        setupPaint(paint, Paint.Style.STROKE, getSurfaceOutline(accent, active), getOutlineWidth());
+        setupPaint(paint, Paint.Style.STROKE, getSurfaceOutline(accent, fillColor, active), getOutlineWidth());
         canvas.drawRoundRect(left, top, right, bottom, radius, radius, paint);
     }
 
-    private void drawSurfaceCircle(Canvas canvas, float cx, float cy, float radius, int accent, boolean active) {
+    private void drawSurfaceCircle(Canvas canvas, float cx, float cy, float radius, int accent, int fillColor, boolean active) {
         Paint paint = inputControlsView.getPaint();
-        int fill = getSurfaceFill(accent, active);
+        int fill = getSurfaceFill(accent, fillColor, active);
         setupPaint(paint, Paint.Style.FILL, fill, 0);
         surfaceBounds.set(cx - radius, cy - radius, cx + radius, cy + radius);
-        drawPressedHalo(canvas, paint, radius, accent, active);
+        drawPressedHalo(canvas, paint, radius, accent, fillColor, active);
         canvas.drawCircle(cx, cy, radius, paint);
         if (type == Type.BUTTON) {
             ButtonEdgeGradient.draw(canvas, paint, surfaceBounds, radius, fill,
                     withAlpha(fill, ButtonEdgeGradient.EDGE_ALPHA) >>> 24);
         }
-        setupPaint(paint, Paint.Style.STROKE, getSurfaceOutline(accent, active), getOutlineWidth());
+        setupPaint(paint, Paint.Style.STROKE, getSurfaceOutline(accent, fillColor, active), getOutlineWidth());
         canvas.drawCircle(cx, cy, radius, paint);
     }
 
@@ -823,10 +858,10 @@ public class ControlElement {
     }
 
     private void drawDPadPiece(Canvas canvas, float cx, float cy, float size, int direction,
-                               int accent, boolean active) {
+                               int accent, int fillColor, boolean active) {
         float halfSize = size * 0.5f;
         drawSurfaceRoundRect(canvas, cx - halfSize, cy - halfSize, cx + halfSize, cy + halfSize,
-                size * 0.28f, accent, active);
+                size * 0.28f, accent, fillColor, active);
         drawTriangle(canvas, cx, cy, size * 0.22f, direction, withAlpha(accent, accent >>> 24));
     }
 
@@ -847,6 +882,7 @@ public class ControlElement {
         float strokeWidth = Math.max(1f, snappingSize * 0.16f * scale);
         boolean active = isVisuallyPressed();
         int accent = getThemeColor();
+        int fillColor = getFillColor();
 
         switch (type) {
             case BUTTON: {
@@ -857,20 +893,20 @@ public class ControlElement {
 
                 switch (shape) {
                     case CIRCLE: {
-                        drawSurfaceCircle(canvas, cx, cy, w * 0.5f, accent, active);
+                        drawSurfaceCircle(canvas, cx, cy, w * 0.5f, accent, fillColor, active);
                         break;
                     }
                     case RECT:
                     case SQUARE: {
                         float radius = snappingSize * 1.05f * scale;
                         drawSurfaceRoundRect(canvas, boundingBox.left, boundingBox.top,
-                                boundingBox.right, boundingBox.bottom, radius, accent, active);
+                                boundingBox.right, boundingBox.bottom, radius, accent, fillColor, active);
                         break;
                     }
                     case ROUND_RECT: {
                         float radius = h * 0.45f;
                         drawSurfaceRoundRect(canvas, boundingBox.left, boundingBox.top,
-                                boundingBox.right, boundingBox.bottom, radius, accent, active);
+                                boundingBox.right, boundingBox.bottom, radius, accent, fillColor, active);
                         break;
                     }
                 }
@@ -892,10 +928,10 @@ public class ControlElement {
                 float piece = base * 0.30f;
                 float dist = piece * 1.15f;
                 boolean editorSelected = selected && inputControlsView.isEditMode();
-                drawDPadPiece(canvas, cx, cy - dist, piece, 0, accent, editorSelected || (states.length > 0 && states[0]));
-                drawDPadPiece(canvas, cx + dist, cy, piece, 1, accent, editorSelected || (states.length > 1 && states[1]));
-                drawDPadPiece(canvas, cx, cy + dist, piece, 2, accent, editorSelected || (states.length > 2 && states[2]));
-                drawDPadPiece(canvas, cx - dist, cy, piece, 3, accent, editorSelected || (states.length > 3 && states[3]));
+                drawDPadPiece(canvas, cx, cy - dist, piece, 0, accent, fillColor, editorSelected || (states.length > 0 && states[0]));
+                drawDPadPiece(canvas, cx + dist, cy, piece, 1, accent, fillColor, editorSelected || (states.length > 1 && states[1]));
+                drawDPadPiece(canvas, cx, cy + dist, piece, 2, accent, fillColor, editorSelected || (states.length > 2 && states[2]));
+                drawDPadPiece(canvas, cx - dist, cy, piece, 3, accent, fillColor, editorSelected || (states.length > 3 && states[3]));
                 break;
             }
 
@@ -910,7 +946,7 @@ public class ControlElement {
                 path.reset();
 
                 drawSurfaceRoundRect(canvas, boundingBox.left, boundingBox.top,
-                        boundingBox.right, boundingBox.bottom, radius, accent, active);
+                        boundingBox.right, boundingBox.bottom, radius, accent, fillColor, active);
 
                 canvas.save();
                 path.addRoundRect(boundingBox.left, boundingBox.top, boundingBox.right, boundingBox.bottom, radius, radius, Path.Direction.CW);
@@ -927,7 +963,7 @@ public class ControlElement {
                         boolean segmentPressed = isPressingSegment && pressedBinding == getRangeBindingForIndex(range, index);
                         if (startX < boundingBox.right && startX + elementSize > boundingBox.left) {
                             if (segmentPressed) {
-                                setupPaint(paint, Paint.Style.FILL, getSurfaceFill(accent, true), 0);
+                                setupPaint(paint, Paint.Style.FILL, getSurfaceFill(accent, fillColor, true), 0);
                                 canvas.drawRect(startX, boundingBox.top, startX + elementSize, boundingBox.bottom, paint);
                             }
                             drawCenteredText(canvas, text, startX + elementSize * 0.5f, y, elementSize - strokeWidth * 2, minTextSize, accent);
@@ -942,7 +978,7 @@ public class ControlElement {
                         boolean segmentPressed = isPressingSegment && pressedBinding == getRangeBindingForIndex(range, i);
                         if (startY < boundingBox.bottom && startY + elementSize > boundingBox.top) {
                             if (segmentPressed) {
-                                setupPaint(paint, Paint.Style.FILL, getSurfaceFill(accent, true), 0);
+                                setupPaint(paint, Paint.Style.FILL, getSurfaceFill(accent, fillColor, true), 0);
                                 canvas.drawRect(boundingBox.left, startY, boundingBox.right, startY + elementSize, paint);
                             }
                             drawCenteredText(canvas, text, x, startY + elementSize * 0.5f, boundingBox.width() - strokeWidth * 2, minTextSize, accent);
@@ -960,7 +996,7 @@ public class ControlElement {
                 float cy = stickCenterY(boundingBox);
                 float outer = boundingBox.height() * 0.5f;
                 float thumbRadius = outer * STICK_THUMB_RADIUS_RATIO;
-                drawSurfaceCircle(canvas, cx, cy, outer, accent, active);
+                drawSurfaceCircle(canvas, cx, cy, outer, accent, fillColor, active);
 
                 // A held stick uses the current touch position. At rest the thumb follows the base.
                 boolean held = currentPointerId != -1 && currentPosition != null;
@@ -980,7 +1016,7 @@ public class ControlElement {
             case TRACKPAD: {
                 float radius = boundingBox.height() * 0.18f;
                 drawSurfaceRoundRect(canvas, boundingBox.left, boundingBox.top,
-                        boundingBox.right, boundingBox.bottom, radius, accent, active);
+                        boundingBox.right, boundingBox.bottom, radius, accent, fillColor, active);
                 drawMouseGlyph(canvas, boundingBox.centerX(), boundingBox.centerY(),
                         Math.min(boundingBox.width(), boundingBox.height()) * 0.45f,
                         withAlpha(accent, 140));
@@ -1050,8 +1086,10 @@ public class ControlElement {
             elementJSONObject.put("iconId", iconId);
             if (opacity != 1.0f) elementJSONObject.put("opacity", opacity);
             if (customColor != 0) elementJSONObject.put("customColor", customColor);
+            if (customFillColor != 0) elementJSONObject.put("fillColor", customFillColor);
             if (mouseMoveMode) elementJSONObject.put("mouseMoveMode", true);
             if (swipeable) elementJSONObject.put("swipeable", true);
+            if (touchThrough) elementJSONObject.put("touchThrough", true);
             if (dynamicStick) elementJSONObject.put("dynamicStick", true);
             // Tuning is kept even while the switch is off (only non-default values are written),
             // so toggling Dynamic Stick off and on again doesn't reset Zone Size / Follow Speed.
@@ -1076,7 +1114,8 @@ public class ControlElement {
 
     private boolean isKeepButtonPressedAfterMinTime() {
         Binding binding = getBindingAt(0);
-        return !toggleSwitch && (binding == Binding.GAMEPAD_BUTTON_L3 || binding == Binding.GAMEPAD_BUTTON_R3);
+        return !toggleSwitch && !isTouchThroughEnabled()
+                && (binding == Binding.GAMEPAD_BUTTON_L3 || binding == Binding.GAMEPAD_BUTTON_R3);
     }
 
     

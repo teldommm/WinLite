@@ -220,7 +220,7 @@ public class InputControlsManager {
             String profileName = null;
             float cursorSpeed = Float.NaN;
             int themeColor = 0;
-            int fieldsRead = 0;
+            int fillColor = 0;
 
             reader.beginObject();
             while (reader.hasNext()) {
@@ -228,22 +228,20 @@ public class InputControlsManager {
 
                 if (name.equals("id")) {
                     profileId = reader.nextInt();
-                    fieldsRead++;
                 }
                 else if (name.equals("name")) {
                     profileName = reader.nextString();
-                    fieldsRead++;
                 }
                 else if (name.equals("cursorSpeed")) {
                     cursorSpeed = (float) reader.nextDouble();
-                    fieldsRead++;
                 }
                 else if (name.equals("themeColor")) {
                     themeColor = reader.nextInt();
-                    fieldsRead++;
+                }
+                else if (name.equals("fillColor")) {
+                    fillColor = reader.nextInt();
                 }
                 else {
-                    if (fieldsRead == 4) break;
                     reader.skipValue();
                 }
             }
@@ -252,6 +250,7 @@ public class InputControlsManager {
             profile.setName(profileName);
             profile.setCursorSpeed(cursorSpeed);
             profile.setThemeColor(themeColor);
+            profile.setFillColor(fillColor);
             return profile;
         }
         catch (IOException e) {

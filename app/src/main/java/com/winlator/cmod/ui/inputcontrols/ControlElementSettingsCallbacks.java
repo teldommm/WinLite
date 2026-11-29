@@ -20,9 +20,11 @@ public interface ControlElementSettingsCallbacks {
     void onScalePreview(int percent);
     void onOpacityPreview(int percent);
     void onColorSelected(int color);
+    void onFillColorSelected(int color);
     void onToggleSwitchChanged(boolean enabled);
     void onMouseMoveModeChanged(boolean enabled);
     void onSwipeableChanged(boolean enabled);
+    void onTouchThroughChanged(boolean enabled);
     void onDynamicStickChanged(boolean enabled);
     // Zone side in percent of the stick's diameter (150..500); preview = live, unsaved.
     void onZoneScalePreview(int percent);
