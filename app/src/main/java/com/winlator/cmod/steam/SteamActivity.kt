@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.rememberScrollState
@@ -52,24 +53,26 @@ class SteamActivity : ImmersiveSteamActivity() {
         com.winlator.cmod.ui.applyAppFullscreen(this)
         if (!SteamSettings.enabled(this)) { startActivity(Intent(this, StoreSettingsActivity::class.java)); finish(); return }
         startForegroundService(Intent(this, SteamService::class.java))
-        // Opened straight on an installed game (from WinLite): only its page, and Back leaves Steam.
         val direct = intent.getIntExtra("steam_app_id", 0).takeIf { it > 0 && isInstalled(it) } ?: 0
         setContent { WinZTheme { SteamRoot(direct) } }
     }
-    // One Compose root for the manager and the game's page, like MainShell for the tabs and WinLite's detail pages:
-    // the page lies over the manager (which keeps its tab / scroll / search), Back returns to it.
     @Composable private fun SteamRoot(direct: Int) {
         var detailId by rememberSaveable { mutableIntStateOf(direct) }
-        if (direct == 0) SteamScreen { detailId = it }
-        if (detailId > 0) key(detailId) {
-            val controller = remember(detailId) { SteamDetailController(this, detailId, { if (direct > 0) finish() else detailId = 0 }) }
-            LaunchedEffect(detailId) { SteamLibrary.requestArtwork(this@SteamActivity, "steam://$detailId", "banner") }
-            com.winlator.cmod.ui.library.SteamDetailHost.Page(controller.title, controller.artworkPath, detailId, controller.callbacks,
-                onClosed = { if (direct > 0) finish() else detailId = 0 })
+        val state = observeSteam()
+        val libraryModifier = if (detailId > 0) Modifier.clearAndSetSemantics { } else Modifier
+        Box(Modifier.fillMaxSize()) {
+            Box(libraryModifier.fillMaxSize()) {
+                SteamScreen(state) { detailId = it }
+            }
+            if (detailId > 0) key(detailId) {
+                SteamSheets.Game(this@SteamActivity, detailId, state) {
+                    if (direct > 0) finish() else detailId = 0
+                }
+            }
         }
     }
-    @Composable private fun SteamScreen(openGame: (Int) -> Unit) {
-        val state = observeSteam()
+
+    @Composable private fun SteamScreen(state: SteamUiSnapshot, openGame: (Int) -> Unit) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             if (state.signedIn || state.savedAccount) {
                 SteamManagerScreen(state, intent.getIntExtra("steam_tab", 0), { finish() }, ::signOut, openGame)

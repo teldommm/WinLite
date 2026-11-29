@@ -15,6 +15,7 @@ object SteamCatalog {
         val manifestAppId: Int = 0,
         val manifestBranch: String = "public",
         val dlcAppId: Int = 0,
+        val downloadSize: Long = 0,
     )
 
     fun branches(info: JSONObject): List<String> {
@@ -85,7 +86,7 @@ object SteamCatalog {
      * Package metadata is advisory: the native downloader still validates depot keys and
      * manifest access (including demos, shared depots and resumed installations).
      */
-    internal fun estimatedSize(depots: List<Depot>, library: JSONObject): Long? {
+    internal fun estimateSizes(depots: List<Depot>, library: JSONObject): DepotSizes? {
         if (depots.isEmpty()) return null
         val packages = library.optJSONArray("packages")
         val ownedIds = mutableSetOf<Int>()
@@ -107,8 +108,13 @@ object SteamCatalog {
             complete && selected.isNotEmpty() -> selected
             else -> return null // No reliable selection yet; never sum alternative variants.
         }
-        return estimate.takeIf { it.all { depot -> depot.size > 0 } }?.sumOf { it.size }
+        return DepotSizes(
+            download = estimate.takeIf { it.all { depot -> depot.downloadSize > 0 } }?.sumOf { it.downloadSize },
+            onDisk = estimate.takeIf { it.all { depot -> depot.size > 0 } }?.sumOf { it.size }
+        )
     }
+
+    internal data class DepotSizes(val download: Long?, val onDisk: Long?)
 
     private fun dlcAppId(depot: JSONObject): Int =
         depot.optInt("dlcappid").takeIf { it > 0 } ?: (depot.optJSONObject("config")?.optInt("dlcappid") ?: 0)
@@ -197,8 +203,11 @@ object SteamCatalog {
             if (raw != null) {
                 val gid = if (raw is JSONObject) raw.optString("gid") else raw.toString()
                 val manifest = gid.toULongOrNull()?.toLong() ?: return null
-                return Depot(id, manifest, if (raw is JSONObject) raw.optLong("size").coerceAtLeast(0) else 0,
-                    appId, manifestBranch, dlcId)
+                val metadata = raw as? JSONObject
+                return Depot(
+                    id, manifest, metadata?.optLong("size")?.coerceAtLeast(0) ?: 0,
+                    appId, manifestBranch, dlcId, metadata?.optLong("download")?.coerceAtLeast(0) ?: 0
+                )
             }
             appId = depot.optInt("depotfromapp")
             if (appId <= 0 || sourceInfo == null) {

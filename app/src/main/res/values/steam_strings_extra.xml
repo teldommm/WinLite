@@ -54,7 +54,9 @@
     <string name="steam_store_details">Details</string>
     <string name="steam_store_dlc">DLC</string>
     <string name="steam_store_dlc_count">%1$d DLC entries</string>
-    <string name="steam_store_game_size">Size: %1$s</string>
+    <string name="steam_store_on_disk">On disk</string>
+    <string name="steam_store_download_size">Download size</string>
+    <string name="steam_store_install_estimate">Estimated install size</string>
     <string name="steam_store_language">Language</string>
     <string name="steam_store_media">Media</string>
     <string name="steam_store_no_data">No game details available</string>

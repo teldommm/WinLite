@@ -1,29 +1,24 @@
 package com.winlator.cmod.steam
 
-import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.winlator.cmod.R
+import com.winlator.cmod.ui.filemanager.FilePickerDialog
 import com.winlator.cmod.ui.theme.RevealSection
 import com.winlator.cmod.ui.theme.TablerIcons
-import com.winlator.cmod.ui.theme.ThemedDialog
 import com.winlator.cmod.ui.theme.ThemedDialogTitle
 import com.winlator.cmod.ui.uiStr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 class StoreSettingsActivity : ImmersiveSteamActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -35,21 +30,21 @@ class StoreSettingsActivity : ImmersiveSteamActivity() {
             var showFolder by remember { mutableStateOf(false) }
             var help by remember { mutableStateOf("") }
             val scope = rememberCoroutineScope()
-            var folder by remember { mutableStateOf(SteamStorage.root(this).path) }
-            val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-                if (uri != null) scope.launch {
-                    val result = withContext(Dispatchers.IO) { runCatching {
-                        val path = com.winlator.cmod.core.FileUtils.getFilePathFromUri(this@StoreSettingsActivity, uri)
-                        check(!path.isNullOrBlank()) { uiStr(R.string.steam_folder_unavailable) }
-                        SteamStorage.setRoot(this@StoreSettingsActivity, java.io.File(path))
-                    } }
-                    error = result.exceptionOrNull()?.message.orEmpty(); folder = SteamStorage.root(this@StoreSettingsActivity).path
+            val activity = this@StoreSettingsActivity
+            var folder by remember { mutableStateOf(SteamStorage.root(activity).path) }
+            fun updateFolder(directory: File?) {
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching { SteamStorage.setRoot(activity, directory) }
+                    }
+                    error = result.exceptionOrNull()?.message.orEmpty()
+                    folder = SteamStorage.root(activity).path
                 }
             }
             fun speedLabel(index: Int) = uiStr(when (index) { 0 -> R.string.steam_ui_slow; 3 -> R.string.steam_ui_blazing; else -> R.string.steam_ui_fast })
             val enabled = SteamSettings.enabled(this@StoreSettingsActivity)
             Column(Modifier.fillMaxSize().storeBackground().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))) {
-                SteamTopBar("Steam", uiStr(R.string.steam_ui_account_downloads), onBack = { finish() })
+                SteamTopBar("Steam", onBack = { finish() })
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     StoreSection {
                         SteamToggleRow(TablerIcons.BrandSteam, uiStr(R.string.steam_ui_integration), uiStr(R.string.steam_integration_short), enabled) { value ->
@@ -60,16 +55,6 @@ class StoreSettingsActivity : ImmersiveSteamActivity() {
                     if (error.isNotEmpty()) Text(steamStatusText(error), Modifier.padding(horizontal = 3.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     RevealSection(enabled) {
                       Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        SteamSectionTitle("Steam")
-                        StoreSection {
-                            SteamRow(TablerIcons.DeviceGamepad2, uiStr(R.string.steam_store_library), uiStr(R.string.steam_store_library_help),
-                                onClick = { startActivity(Intent(this@StoreSettingsActivity, SteamActivity::class.java)) })
-                            SteamDivider()
-                            SteamRow(TablerIcons.Download, uiStr(R.string.steam_ui_downloads), uiStr(R.string.steam_store_downloads_help),
-                                onClick = { startActivity(Intent(this@StoreSettingsActivity, SteamActivity::class.java).putExtra("steam_tab", 1)) })
-                            SteamDivider()
-                            SteamRow(TablerIcons.FolderOpen, uiStr(R.string.steam_store_location), folder, onClick = { showFolder = true })
-                        }
                         SteamSectionTitle(uiStr(R.string.steam_store_features))
                         StoreSection {
                             listOf("achievement-notifications" to R.string.steam_achievement_notifications, "achievement-sync" to R.string.steam_achievement_sync, "social" to R.string.steam_friends).forEachIndexed { index, (key, label) ->
@@ -81,6 +66,8 @@ class StoreSettingsActivity : ImmersiveSteamActivity() {
                                     if (key == "achievement-sync" && value) SteamAchievements.syncPending(this@StoreSettingsActivity)
                                 }
                             }
+                            SteamDivider()
+                            SteamRow(TablerIcons.FolderOpen, uiStr(R.string.steam_store_location), folder, onClick = { showFolder = true })
                         }
                         StoreSection {
                             Box {
@@ -106,12 +93,19 @@ class StoreSettingsActivity : ImmersiveSteamActivity() {
                 Spacer(Modifier.height(12.dp))
                 Text(uiStr(R.string.steam_folder_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))
+                val canChangeFolder = !SteamSession.downloading && !SteamSession.gameActive && SteamSession.installRequestId == 0
                 SteamDialogButtons {
-                    SteamSecondaryButton(uiStr(R.string.steam_default_folder), enabled = !SteamSession.downloading && !SteamSession.gameActive) {
-                        error = runCatching { SteamStorage.setRoot(this@StoreSettingsActivity, null); folder = SteamStorage.root(this@StoreSettingsActivity).path }.exceptionOrNull()?.message.orEmpty()
+                    SteamSecondaryButton(uiStr(R.string.steam_default_folder), enabled = canChangeFolder) {
                         showFolder = false
+                        updateFolder(null)
                     }
-                    SteamPrimaryButton(uiStr(R.string.steam_choose_folder), enabled = !SteamSession.downloading && !SteamSession.gameActive) { showFolder = false; picker.launch(null) }
+                    SteamPrimaryButton(uiStr(R.string.steam_choose_folder), enabled = canChangeFolder) {
+                        showFolder = false
+                        // SteamStorage adds WinLiteSteam to the selected folder.
+                        val start = File(folder).takeIf { it.name == "WinLiteSteam" }?.parentFile
+                        FilePickerDialog.showFolder(activity, uiStr(R.string.steam_store_location),
+                            FilePickerDialog.nearestDir(start?.path)) { updateFolder(it) }
+                    }
                 }
             }
         } }

@@ -8,7 +8,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -51,15 +50,12 @@ import com.winlator.cmod.ui.theme.hairlineColor
 import com.winlator.cmod.ui.theme.DialogSystemBarsPolicy
 import com.winlator.cmod.ui.SidebarChoiceItem
 import com.winlator.cmod.ui.library.translucentControlFill
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.Dp
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.platform.LocalConfiguration
 import com.winlator.cmod.ui.uiStr
 
 // Steam screens use WinLite's own look and nothing of their own: the WinZ theme (black / white /
@@ -274,41 +270,6 @@ internal class SteamTabItem(val key: Int, val label: String, val icon: ImageVect
 
 /** Choice-list item of WinLite's menus: selected = accent semibold text with a trailing accent check. */
 @Composable internal fun SteamChoiceItem(label: String, selected: Boolean, onClick: () -> Unit) = SidebarChoiceItem(label, selected, onClick)
-
-/**
- * Bottom sheet exactly like WinLite's own (Appearance, drive picker, game menu): the translucent theme surface,
- * no tonal tint, a small drag handle, and [DialogSystemBarsPolicy] first, so opening the sheet no longer slides
- * the Android status bar in and shoves the layout.
- */
-@Composable internal fun SteamSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val configuration = LocalConfiguration.current
-    val landscape = configuration.screenWidthDp > configuration.screenHeightDp
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surface,
-        tonalElevation = 0.dp,
-        dragHandle = {
-            Surface(
-                modifier = Modifier.padding(top = 10.dp, bottom = 8.dp).size(width = 36.dp, height = 4.dp),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .42f)
-            ) {}
-        }
-    ) {
-        DialogSystemBarsPolicy()
-        Column(
-            Modifier.fillMaxWidth()
-                .widthIn(max = if (landscape) 920.dp else 760.dp)
-                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                .animateContentSize(tween(260, easing = FastOutSlowInEasing))
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = if (landscape) 10.dp else 24.dp)
-                .align(Alignment.CenterHorizontally),
-            content = content
-        )
-    }
-}
 
 /** Tile of a sheet's action row: the same fill and outline as the tiles of WinLite's game menu. */
 @Composable internal fun SteamActionTile(icon: ImageVector, label: String, modifier: Modifier = Modifier, enabled: Boolean = true, tint: Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) {

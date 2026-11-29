@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -40,6 +41,7 @@ import com.winlator.cmod.ui.theme.RevealSection
 import com.winlator.cmod.ui.theme.WinZMotion
 import com.winlator.cmod.ui.theme.TablerIcons
 import com.winlator.cmod.ui.theme.WinZShapes
+import com.winlator.cmod.ui.theme.controlAccentColor
 import org.json.JSONObject
 import java.io.File
 
@@ -110,7 +112,7 @@ import java.io.File
                 itemsIndexed(achievementCache.keys.toList()) { index, id ->
                     val list = achievementCache[id].orEmpty()
                     RevealOnEnter("a$id", index, revealed, Modifier.fillMaxWidth()) {
-                        SteamCard(Modifier.fillMaxWidth(), onClick = { if (File(context.filesDir, "steam-library/$id.json").isFile) openGame(id) else SteamSheets.game(context, id) }) {
+                        SteamCard(Modifier.fillMaxWidth(), onClick = { openGame(id) }) {
                             SteamRow(TablerIcons.Trophy, apps.find { SteamLibrary.appId(it.shortcutPath) == id }?.name ?: uiStr(R.string.steam_ui_game),
                                 uiStr(R.string.steam_ui_ach_count, list.count { it.unlocked }, list.size))
                         }
@@ -140,7 +142,7 @@ import java.io.File
                 itemsIndexed(visible, key = { _, it -> it.id }) { index, app ->
                     val id = SteamLibrary.appId(app.shortcutPath)!!
                     val isInstalled = app.containerName == "Steam · Installed"
-                    RevealOnEnter("g$currentTab-$id", index, revealed, Modifier.fillMaxWidth()) { SteamCard(Modifier.fillMaxWidth(), onClick = { if (isInstalled) openGame(id) else SteamSheets.game(context, id) }) {
+                    RevealOnEnter("g$currentTab-$id", index, revealed, Modifier.fillMaxWidth()) { SteamCard(Modifier.fillMaxWidth(), onClick = { openGame(id) }) {
                         SteamGameArt(id, isInstalled, Modifier.fillMaxWidth().padding(6.dp).aspectRatio(460f / 215f).clip(WinZShapes.Small))
                         Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
@@ -152,7 +154,23 @@ import java.io.File
                                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
-                            IconButton(onClick = { if (isInstalled) openGame(id) else SteamSheets.game(context, id) }) { Icon(if (isInstalled) TablerIcons.PlayerPlay else TablerIcons.Download, if (isInstalled) uiStr(R.string.steam_ui_game_details) else uiStr(R.string.steam_ui_download_game), tint = if (isInstalled) com.winlator.cmod.ui.theme.controlAccentColor() else MaterialTheme.colorScheme.onSurfaceVariant) }
+                            if (isInstalled) {
+                                Surface(
+                                    onClick = { openGame(id) },
+                                    shape = WinZShapes.Small,
+                                    color = controlAccentColor(),
+                                    contentColor = Color.White
+                                ) {
+                                    Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                                        Icon(TablerIcons.PlayerPlay, uiStr(R.string.steam_ui_game_details), Modifier.size(22.dp))
+                                    }
+                                }
+                            } else {
+                                IconButton(onClick = { openGame(id) }) {
+                                    Icon(TablerIcons.Download, uiStr(R.string.steam_ui_download_game),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                         }
                     } }
                 }
@@ -168,7 +186,7 @@ import java.io.File
 // (the user's background, the downloaded banner, the user's own cover - the same pick as WinLite's game page), that
 // picture is drawn over Steam's header, which stays under it until it is decoded and for games without one.
 // A banner / wide picture fills the card; a portrait cover is shown whole over a dimmed copy of Steam's header.
-@Composable private fun SteamGameArt(id: Int, installed: Boolean, modifier: Modifier) {
+@Composable internal fun SteamGameArt(id: Int, installed: Boolean, modifier: Modifier, cover: Boolean = false) {
     val context = LocalContext.current.applicationContext
     val revision = SteamGames.version
     val own by produceState<Pair<android.graphics.Bitmap, Boolean>?>(null, id, installed, revision) {
@@ -191,11 +209,14 @@ import java.io.File
         }
     }
     Box(modifier) {
-        SteamArt("https://shared.steamstatic.com/store_item_assets/steam/apps/$id/header.jpg", Modifier.fillMaxSize())
+        val asset = if (cover) "library_600x900_2x.jpg" else "header.jpg"
+        if (!cover || own == null) {
+            SteamArt("https://shared.steamstatic.com/store_item_assets/steam/apps/$id/$asset", Modifier.fillMaxSize())
+        }
         own?.let { (bitmap, fill) ->
             val alpha by androidx.compose.animation.core.animateFloatAsState(1f, androidx.compose.animation.core.tween(320), label = "steamCardArt")
             Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }) {
-                if (fill) {
+                if (fill || cover) {
                     androidx.compose.foundation.Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                 } else {
                     Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .62f)))

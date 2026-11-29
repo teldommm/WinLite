@@ -3,6 +3,8 @@ package com.winlator.cmod.steam
 import com.winlator.cmod.ui.theme.TablerIcons
 import android.content.Intent
 import android.net.Uri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
@@ -21,6 +23,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -29,7 +33,10 @@ import androidx.compose.ui.draw.clip
 import com.winlator.cmod.ui.theme.WinZShapes
 import com.winlator.cmod.ui.theme.controlAccentColor
 import com.winlator.cmod.R
+import com.winlator.cmod.container.Shortcut
 import com.winlator.cmod.ui.uiStr
+import com.winlator.cmod.ui.library.GameStats
+import com.winlator.cmod.ui.library.GameStatsLoader
 import com.winlator.cmod.ui.settings.SettingToggle
 import com.winlator.cmod.ui.settings.SettingsCard
 import com.winlator.cmod.ui.settings.SettingsDivider
@@ -75,9 +82,15 @@ internal object SteamStoreMetadata {
 private val detailsCache = java.util.concurrent.ConcurrentHashMap<String, Pair<JSONObject, JSONObject>>()
 
 @Composable
-internal fun SteamStoreDetails(id: Int, installed: Boolean, state: SteamUiSnapshot, initialTab: Int) {
+internal fun SteamStoreDetails(
+    id: Int,
+    installed: Boolean,
+    state: SteamUiSnapshot,
+    game: SteamGameSnapshot,
+    onManageSaves: () -> Unit
+) {
     val context = LocalContext.current
-    var tab by remember(id, initialTab) { mutableIntStateOf(initialTab) }
+    var tab by rememberSaveable(id) { mutableIntStateOf(0) }
     var branch by remember(id) { mutableStateOf(SteamInstallOptions.branch(context, id)) }
     var language by remember(id) { mutableStateOf(SteamInstallOptions.language(context, id)) }
     var branchMenu by remember { mutableStateOf(false) }
@@ -96,11 +109,7 @@ internal fun SteamStoreDetails(id: Int, installed: Boolean, state: SteamUiSnapsh
         if (fresh.second.length() > 0) detailsCache[cacheKey] = fresh
     }
     val dataReady = loaded != null
-    val installedRecord by produceState(JSONObject(), id, installed, gameRevision) {
-        value = if (installed) withContext(Dispatchers.IO) {
-            runCatching { SteamGames.info(context, id) }.getOrDefault(JSONObject())
-        } else JSONObject()
-    }
+    val installedRecord = game.info
     val pics = loaded?.first?.takeIf { it.length() > 0 } ?: installedRecord
     val store = loaded?.second ?: JSONObject()
     val branches = remember(pics) { SteamCatalog.branches(pics) }
@@ -114,34 +123,36 @@ internal fun SteamStoreDetails(id: Int, installed: Boolean, state: SteamUiSnapsh
     val selectableDlc = remember(downloadableDlc, ownedDlc) { downloadableDlc.intersect(ownedDlc) }
     val selectedDlc = selectableDlc - excludedDlc
     val installedDlc = remember(installedRecord) { SteamCatalog.installedDlcIds(installedRecord) }
-    val downloadSize by produceState<Long?>(null, pics, branch, language, inventory, state.signedIn, state.gameActive, selectedDlc) {
-        value = withContext(Dispatchers.IO) {
+    val estimate by produceState<SteamCatalog.DepotSizes?>(null, installed, pics, branch, language, inventory,
+        state.signedIn, state.gameActive, selectedDlc) {
+        value = null
+        if (!installed) value = withContext(Dispatchers.IO) {
             runCatching {
                 val lookup = if (state.signedIn && !state.gameActive) SteamSession::info else null
                 val depots = SteamCatalog.depots(pics, branch, language, selectedDlc, lookup)
-                SteamCatalog.estimatedSize(depots, inventory)
+                SteamCatalog.estimateSizes(depots, inventory)
             }.getOrNull()
         }
     }
-    val installedSize by produceState<Long?>(null, id, installed, gameRevision) {
-        value = if (!installed) null else withContext(Dispatchers.IO) {
-            runCatching {
-                val dir = SteamGames.directory(context, id)
-                dir.walkTopDown().onEnter { !java.nio.file.Files.isSymbolicLink(it.toPath()) }
-                    .filter { it.isFile }.sumOf { it.length() }
-            }.getOrNull()
+    val installedSize by produceState<String?>(null, id, installed, installedRecord) {
+        value = if (!installed || installedRecord.length() == 0) null else withContext(Dispatchers.IO) {
+            runCatching { SteamStorage.directory(context, installedRecord) }.getOrNull()?.let { steamDiskSize(it) }
         }
+    }
+    var resumeCount by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumeCount++ }
+    val shortcut by produceState<Shortcut?>(null, id, installed, gameRevision) {
+        value = if (installed) withContext(Dispatchers.IO) {
+            runCatching { SteamGames.shortcut(context, id) }.getOrNull()
+        } else null
+    }
+    val localStats by produceState(GameStats(), shortcut, resumeCount) {
+        value = withContext(Dispatchers.IO) { shortcut?.let { GameStatsLoader.load(context, it) } ?: GameStats() }
     }
     val recordedBranch = installedRecord.optString("winliteInstallBranch", "public")
     val recordedLanguage = installedRecord.optString("winliteInstallLanguage", "english")
-    fun readableSize(bytes: Long): String = if (bytes >= 1073741824L) "%.1f GiB".format(bytes / 1073741824.0)
-        else "%.1f MiB".format(bytes / 1048576.0)
-    val cached = rememberSteamGameSnapshot(context, id)
-    val ach = cached.achievements
+    val ach = game.achievements
     var showCloud by remember(id) { mutableStateOf(false) }
-    val shortcut = remember(installed, id, SteamGames.version) {
-        if (installed) SteamGames.shortcut(context, id) else null
-    }
     val tabs = listOf(
         uiStr(R.string.steam_store_details),
         uiStr(R.string.steam_ui_achievements),
@@ -149,7 +160,7 @@ internal fun SteamStoreDetails(id: Int, installed: Boolean, state: SteamUiSnapsh
         uiStr(R.string.steam_store_cloud),
         uiStr(R.string.steam_store_media)
     )
-    LaunchedEffect(tab, id, state.signedIn) {
+    LaunchedEffect(tab, id, state.signedIn, state.gameActive) {
         if (tab == 1 && state.signedIn && !state.gameActive) SteamUserData.refreshAchievements(context, id)
     }
     Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
@@ -174,11 +185,8 @@ internal fun SteamStoreDetails(id: Int, installed: Boolean, state: SteamUiSnapsh
                     val gap = Modifier.padding(bottom = 10.dp)
                     val description = store.optString("short_description")
                         .replace(Regex("<[^>]+>"), "").trim()
-                    SteamReveal(dataReady && description.isNotBlank()) { Text(description, gap, style = MaterialTheme.typography.bodyMedium) }
-                    val bytes = (if (installed) installedSize else downloadSize) ?: 0L
-                    Text(uiStr(R.string.steam_store_game_size,
-                        if (bytes > 0) readableSize(bytes) else uiStr(R.string.steam_store_size_unknown)),
-                        gap, style = MaterialTheme.typography.bodySmall)
+                    SteamGameInfoPanel(installed, localStats, game.play, estimate, installedSize)
+                    Spacer(Modifier.height(10.dp))
                     SteamReveal(pics.optJSONObject("depots") != null) {
                         Column(gap) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -216,17 +224,27 @@ internal fun SteamStoreDetails(id: Int, installed: Boolean, state: SteamUiSnapsh
                             }
                         }
                     }
+                    SteamReveal(dataReady && description.isNotBlank()) { Text(description, gap, style = MaterialTheme.typography.bodyMedium) }
                     val common = pics.optJSONObject("common")
-                    val developers = store.optJSONArray("developers")
-                    val publishers = store.optJSONArray("publishers")
-                    for ((label, values) in listOf(uiStr(R.string.steam_ui_developer) to developers, uiStr(R.string.steam_ui_publisher) to publishers)) {
-                        val names = (0 until (values?.length() ?: 0)).map { values!!.optString(it) }.filter { it.isNotBlank() }
-                        SteamReveal(names.isNotEmpty()) { Text("$label: ${names.joinToString(", ")}", gap, style = MaterialTheme.typography.bodySmall) }
+                    val associations = common?.optJSONObject("associations")
+                    val extended = pics.optJSONObject("extended")
+                    for ((type, label) in listOf("developer" to R.string.steam_ui_developer, "publisher" to R.string.steam_ui_publisher)) {
+                        val entries = store.optJSONArray("${type}s")
+                        val names = (0 until (entries?.length() ?: 0)).mapNotNull { index ->
+                            entries?.optString(index)?.takeIf { it.isNotBlank() }
+                        }
+                        val fallback = associations?.keys()?.asSequence()?.mapNotNull { key -> associations.optJSONObject(key) }
+                            ?.filter { it.optString("type") == type }?.map { it.optString("name") }
+                            ?.filter { it.isNotBlank() }?.distinct()?.joinToString(", ").orEmpty()
+                        val value = names.joinToString(", ").ifBlank { fallback }.ifBlank { extended?.optString(type).orEmpty() }
+                        SteamReveal(value.isNotBlank()) { Text("${uiStr(label)}: $value", gap, style = MaterialTheme.typography.bodySmall) }
                     }
-                    val release = store.optJSONObject("release_date")?.optString("date")
-                        .orEmpty().ifBlank { common?.optString("steam_release_date").orEmpty() }
+                    val release = store.optJSONObject("release_date")?.optString("date").orEmpty().ifBlank {
+                        common?.optLong("steam_release_date")?.takeIf { it > 0 }?.let {
+                            DateFormat.getDateInstance().format(Date(it * 1000L))
+                        }.orEmpty()
+                    }
                     SteamReveal(release.isNotBlank()) { Text(uiStr(R.string.steam_ui_release, release), gap, style = MaterialTheme.typography.bodySmall) }
-                    SteamReveal(dataReady && description.isBlank() && release.isBlank() && developers == null) { Text(uiStr(R.string.steam_store_no_data), gap) }
                 }
                 1 -> {
                     if (ach == null) {
@@ -234,16 +252,29 @@ internal fun SteamStoreDetails(id: Int, installed: Boolean, state: SteamUiSnapsh
                         if (state.signedIn && !state.gameActive)
                             SteamSecondaryButton(uiStr(R.string.steam_ui_refresh_info), icon = TablerIcons.Refresh) { SteamUserData.refreshAchievements(context, id, true) }
                     } else {
-                        Text(uiStr(R.string.steam_ui_ach_count, ach.count { it.unlocked }, ach.size))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(uiStr(R.string.steam_ui_ach_count, ach.count { it.unlocked }, ach.size), Modifier.weight(1f))
+                            IconButton(
+                                enabled = state.signedIn && !state.gameActive && !SteamUserData.busy("achievements-$id"),
+                                onClick = { SteamUserData.refreshAchievements(context, id, true) }
+                            ) { Icon(TablerIcons.Refresh, uiStr(R.string.steam_ui_refresh_info)) }
+                        }
                         ach.forEach { achievement ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Icon(if (achievement.unlocked) TablerIcons.CircleCheck else TablerIcons.Lock,
                                     null, Modifier.size(18.dp), tint = if (achievement.unlocked) controlAccentColor() else MaterialTheme.colorScheme.onSurfaceVariant)
-                                Column {
+                                Column(Modifier.weight(1f)) {
                                     Text(achievement.title, style = MaterialTheme.typography.labelLarge)
                                     if (achievement.description.isNotBlank())
                                         Text(achievement.description, style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (achievement.unlockedAt > 0) {
+                                        Text(DateFormat.getDateInstance().format(Date(achievement.unlockedAt * 1000L)),
+                                            style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                if (achievement.icon.isNotBlank()) {
+                                    SteamArt(achievement.icon, Modifier.size(32.dp).clip(WinZShapes.Small))
                                 }
                             }
                         }
@@ -327,6 +358,7 @@ internal fun SteamStoreDetails(id: Int, installed: Boolean, state: SteamUiSnapsh
                     }
                 }
                 3 -> {
+                    if (installed) SteamSecondaryButton(uiStr(R.string.ui_saves), icon = TablerIcons.CloudUpload, onClick = onManageSaves)
                     val cloud by produceState<Pair<JSONObject?, String>>(null to "", id, state.signedIn, state.gameActive, page) {
                         value = if (state.signedIn && !state.gameActive) withContext(Dispatchers.IO) {
                             runCatching { SteamStoreMetadata.cloudListing(id) }
@@ -382,7 +414,7 @@ internal fun SteamStoreDetails(id: Int, installed: Boolean, state: SteamUiSnapsh
           }
         }
     }
-    if (showCloud && shortcut != null) {
-        SteamNativeCloudPanel(id, shortcut.container, { showCloud = false })
+    if (showCloud) shortcut?.let {
+        SteamNativeCloudPanel(id, it.container, { showCloud = false })
     }
 }

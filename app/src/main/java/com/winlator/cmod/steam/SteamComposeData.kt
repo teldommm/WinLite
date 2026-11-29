@@ -49,7 +49,7 @@ private val snapshotCache = java.util.concurrent.ConcurrentHashMap<Int, SteamGam
 
 @Composable internal fun rememberSteamGameSnapshot(context: Context, id: Int): SteamGameSnapshot {
     val revision = SteamUserData.contentRevision.intValue
-    val snapshot by produceState(snapshotCache[id] ?: SteamGameSnapshot(), id, revision) {
+    val snapshot by produceState(snapshotCache[id] ?: SteamGameSnapshot(), id, revision, SteamGames.version) {
         value = withContext(Dispatchers.IO) {
             SteamGameSnapshot(true, runCatching { SteamGames.info(context, id) }.getOrDefault(JSONObject()), SteamUserData.game(context, id),
                 SteamUserData.achievementData(context, id)?.let { SteamUserData.parseAchievements(it, id) })
