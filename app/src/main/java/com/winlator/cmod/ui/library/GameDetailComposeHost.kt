@@ -6,7 +6,6 @@ import com.winlator.cmod.ui.theme.OnArtwork
 import com.winlator.cmod.ui.theme.tabularNumbers
 import androidx.compose.material3.LocalTextStyle
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -17,8 +16,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -26,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,6 +34,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -47,9 +49,11 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -62,6 +66,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.coerceIn
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.SubcomposeLayout
@@ -70,23 +75,18 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.TextUnit
 import com.winlator.cmod.MainActivity
 import com.winlator.cmod.ui.KeepLandscapeChromeHidden
 import com.winlator.cmod.ui.theme.controlAccentColor
 import com.winlator.cmod.ui.theme.destructiveColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import com.winlator.cmod.ui.theme.WinZShapes
-import com.winlator.cmod.ui.theme.hairlineColor
 import kotlin.math.roundToInt
+import com.winlator.cmod.ui.theme.WinZShapes
 import com.winlator.cmod.ui.theme.TablerIcons
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.graphicsLayer
 
 interface GameDetailCallbacks {
@@ -124,12 +124,6 @@ internal fun GameDetailScreen(title: String, subtitle: String, bannerPath: Strin
     val artwork by produceState<Bitmap?>(LibraryImageCache.peek(artworkKey), artworkKey) {
         value = withContext(Dispatchers.IO) { LibraryImageCache.load(artworkPath) }
     }
-    // The landscape layout (where the stat chips sit) depends on the picture's proportions. The bitmap
-    // may still be decoding when the page opens, so the ratio is read from the file header (a few
-    // bytes, cached per file) and the layout is final from the first frame: nothing shifts when the
-    // bitmap arrives, it only fades in.
-    val ratioHint = remember(artworkKey) { artworkRatioOf(artworkPath, artworkKey) }
-    val artworkRatio = ratioHint ?: artwork?.let { it.width.toFloat() / it.height.toFloat() }
     var favorite by remember(initialFavorite) { mutableStateOf(initialFavorite) }
     val toggle = {
         favorite = !favorite
@@ -149,151 +143,143 @@ internal fun GameDetailScreen(title: String, subtitle: String, bannerPath: Strin
         ),
         DetailActionItem(TablerIcons.Trash, stringResource(R.string.remove), stringResource(R.string.remove), callbacks::onRemove, destructive = true)
     )
-    if (landscape) LandscapeDetail(title, subtitle, artwork, artworkRatio, artworkKey, coverOnly, coverIsUser, favorite, stats, items, callbacks, toggle)
+    if (landscape) LandscapeDetail(title, subtitle, artwork, artworkKey, coverOnly, coverIsUser, favorite, stats, items, callbacks, toggle)
     else PortraitDetail(title, subtitle, artwork, artworkKey, coverOnly, coverIsUser, fallback, favorite, stats, items, callbacks, toggle)
 }
 
-private val artworkRatioCache = java.util.concurrent.ConcurrentHashMap<String, Float>()
+@Composable
+private fun LandscapeDetail(
+    title: String,
+    subtitle: String,
+    artwork: Bitmap?,
+    artworkKey: String?,
+    coverOnly: Boolean,
+    coverIsUser: Boolean,
+    favorite: Boolean,
+    stats: GameStats,
+    items: List<DetailActionItem>,
+    callbacks: GameDetailCallbacks,
+    toggleFavorite: () -> Unit
+) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        val artAlpha by animateFloatAsState(if (artwork != null) 1f else 0f, tween(420), label = "detailArt")
+        BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { alpha = artAlpha }) {
+            if (artwork != null) {
+                DetailArtwork(artwork, artworkKey, coverOnly, coverIsUser, landscape = true)
+                if (coverIsUser && !usesAsBackground(artwork, coverOnly, coverIsUser)) {
+                    val ratio = (artwork.width.toFloat() / artwork.height).coerceIn(0.5f, 1.29f)
+                    val posterWidth = min(maxHeight * 0.68f * ratio, maxWidth * 0.36f)
+                    Image(
+                        artwork.asImageBitmap(), null,
+                        Modifier.align(Alignment.CenterEnd)
+                            .padding(end = maxWidth * 0.10f)
+                            .width(posterWidth)
+                            .aspectRatio(ratio)
+                            .kenBurns(amplitude = 0.04f, periodMs = 18_000, pan = 0f, phase = 0.5f)
+                            .clip(WinZShapes.Small),
+                        contentScale = ContentScale.Crop
+                    )
+                }
+            }
+        }
 
-// Width / height of the picture from its header only (no pixels decoded), or null when it can't be read.
-private fun artworkRatioOf(artworkPath: String?, artworkKey: String?): Float? {
-    if (artworkPath == null || artworkKey == null) return null
-    artworkRatioCache[artworkKey]?.let { return it }
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    runCatching { BitmapFactory.decodeFile(artworkPath, bounds) }
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-    return (bounds.outWidth.toFloat() / bounds.outHeight.toFloat()).also { artworkRatioCache[artworkKey] = it }
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
+            0f to Color(0xE6110E19),
+            0.48f to Color(0x82110E19),
+            0.78f to Color.Transparent
+        )))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+            0f to Color(0x60110E19),
+            0.36f to Color.Transparent,
+            0.70f to Color(0x5E110E19),
+            1f to Color(0xF2110E19)
+        )))
+
+        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            val compact = maxHeight < 400.dp
+            val side = if (compact) 24.dp else 36.dp
+            val top = if (compact) 10.dp else 16.dp
+            val bottom = if (compact) 12.dp else 28.dp
+            val plateSize = if (compact) 48.dp else 52.dp
+            val playHeight = if (compact) 52.dp else 60.dp
+            val headingWidth = maxWidth * 0.58f
+            val titleSize = if (compact) 34.sp else (maxWidth.value * 0.057f).coerceIn(42f, 62f).sp
+            val statColumns = if (maxWidth < 600.dp || LocalDensity.current.fontScale > 1.25f) 2 else 4
+
+            Column(
+                Modifier.align(Alignment.BottomStart)
+                    .padding(start = side, end = side, top = top + plateSize + 6.dp, bottom = bottom)
+                    .widthIn(max = 900.dp)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 18.dp)
+            ) {
+                DetailHeading(
+                    title, subtitle, titleSize,
+                    if (compact) 16.sp else 20.sp,
+                    Modifier.widthIn(max = headingWidth)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    DetailPlayButton(
+                        onClick = callbacks::onPlay,
+                        modifier = Modifier.width(if (compact) 168.dp else 208.dp),
+                        minHeight = playHeight
+                    )
+                    LandscapeDetailMenu(items, playHeight)
+                }
+                DetailStats(detailStatEntries(stats), columns = statColumns, onArtwork = true)
+            }
+            ArtPlateButton(callbacks::onBack, Modifier.align(Alignment.TopStart).padding(start = side, top = top), plateSize) {
+                Icon(TablerIcons.ArrowLeft, stringResource(R.string.ui_back), Modifier.size(25.dp))
+            }
+            FavoriteButton(favorite, toggleFavorite, Modifier.align(Alignment.TopEnd).padding(end = side, top = top), plateSize)
+        }
+    }
 }
 
-// Landscape game page: the picture stays open, the controls sit in the corners.
-//   top-left  : back plate, then the title and the container under it
-//   top-right : favorite plate (same look as the back plate)
-//   bottom-right : one compact panel - Play and a row of icon buttons with captions
-//   bottom-left  : the user's own portrait cover as a poster (clear of the panel), the stat chips
-//                  beside it (always drawn once read: zeros for a game that was never run)
-// Everything eases in once, staggered. Two soft scrims (top for the title, bottom for the panel)
-// replace the old heavy left-to-right darkening, so most of the picture keeps its own colours.
 @Composable
-private fun LandscapeDetail(title: String, subtitle: String, artwork: Bitmap?, artworkRatio: Float?, artworkKey: String?, coverOnly: Boolean, coverIsUser: Boolean, favorite: Boolean, stats: GameStats, items: List<DetailActionItem>, callbacks: GameDetailCallbacks, toggleFavorite: () -> Unit) {
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        // The picture fades in once it is decoded instead of popping in.
-        val artAlpha by animateFloatAsState(if (artwork != null) 1f else 0f, tween(420), label = "detailArt")
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = artAlpha }) {
-            if (artwork != null) DetailArtwork(artwork, artworkKey, coverOnly, coverIsUser, landscape = true)
+private fun LandscapeDetailMenu(items: List<DetailActionItem>, size: Dp) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        ArtPlateButton({ expanded = true }, Modifier, size) {
+            Icon(TablerIcons.DotsVertical, stringResource(R.string.ui_more_options), Modifier.size(25.dp).rotate(90f))
         }
-        Box(
-            Modifier.align(Alignment.TopStart).fillMaxWidth().height(132.dp)
-                .background(Brush.verticalGradient(listOf(Color.Black.copy(.66f), Color.Transparent)))
-        )
-        Box(
-            Modifier.align(Alignment.BottomStart).fillMaxWidth().height(210.dp)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(.60f))))
-        )
-
-        // Everything interactive stays clear of a display cutout on the left / right edge.
-        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))) {
-            // ~42% of the width: 320dp on a small landscape phone, up to 400dp on a wide one.
-            val panelWidth = (maxWidth * 0.42f).coerceIn(320.dp, 400.dp)
-            // Five icon buttons share the panel: a narrow cell falls back to the smaller caption.
-            val iconCell = (panelWidth - 28.dp - 8.dp * (items.size - 1)) / items.size
-            val compactCaptions = iconCell < 64.dp
-
-            // The poster: the user's own cover when it is not itself the background.
-            // Decided from the ratio, not from the decoded bitmap, so the room it takes (and with it
-            // the place of the chips) is the same from the first frame; the poster itself fades in.
-            val posterRatio: Float? = if (artworkRatio != null && coverIsUser && !usesAsBackground(artworkRatio, coverOnly, coverIsUser)) {
-                artworkRatio.coerceIn(0.5f, 1.29f)
-            } else null
-            val posterAlpha by animateFloatAsState(if (artwork != null) 1f else 0f, tween(420), label = "detailPoster")
-            if (posterRatio != null && artwork != null) {
-                DetailPoster(artwork, posterRatio, Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = posterAlpha })
-            }
-
-            // The stat chips sit bottom-left, beside the poster when there is one. Where the picture
-            // and the panel leave no room (small phone), they move into the panel above Play.
-            val posterWidth = if (posterRatio != null) {
-                (maxHeight - (POSTER_TOP + 24.dp)).coerceAtLeast(0.dp) * posterRatio
-            } else 0.dp
-            val chipsStartTarget = 34.dp + if (posterRatio != null) posterWidth + 14.dp else 0.dp
-            // Only a late change of the picture (no readable header) can move it: it then slides over.
-            val chipsStart by animateDpAsState(chipsStartTarget, tween(320), label = "detailChipsStart")
-            val chipsEndReserve = panelWidth + 34.dp + 16.dp
-            val chipsInPanel = maxWidth - chipsStartTarget - chipsEndReserve < 190.dp
-            // The chips are there from the first frame (dashes until the numbers are read), so they
-            // neither pop in nor shove the panel / the title when the stats arrive.
-            if (!chipsInPanel) {
-                StatChipRow(
-                    detailStatEntries(stats),
-                    Modifier.align(Alignment.BottomStart).padding(start = chipsStart, end = chipsEndReserve, bottom = 24.dp).fillMaxWidth()
-                )
-            }
-
-            ArtPlateButton(
-                onClick = callbacks::onBack,
-                modifier = Modifier.align(Alignment.TopStart).padding(start = 18.dp, top = 16.dp)
-            ) { Icon(TablerIcons.ArrowLeft, stringResource(R.string.ui_back), modifier = Modifier.size(24.dp)) }
-
-            // 74dp = 18 margin + 44 plate + 12 gap, on both sides, so a long title never runs under a plate.
-            Column(Modifier.align(Alignment.TopStart).padding(start = 74.dp, end = 74.dp, top = 15.dp)) {
-                Text(
-                    title,
-                    color = Color.White,
-                    style = MaterialTheme.typography.headlineLarge.copy(
-                        shadow = Shadow(OnArtwork.TextShadow, Offset(0f, 2f), 6f)
-                    ),
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    subtitle,
-                    color = OnArtwork.TextSecondary,
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        shadow = Shadow(OnArtwork.TextShadow, Offset(0f, 1f), 4f)
-                    )
-                )
-            }
-
-            FavoriteButton(favorite, toggleFavorite, Modifier.align(Alignment.TopEnd).padding(end = 18.dp, top = 16.dp))
-
-            Surface(
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 34.dp, bottom = 24.dp).width(panelWidth),
-                shape = WinZShapes.Large,
-                color = OnArtwork.PanelFill,
-                border = BorderStroke(1.dp, OnArtwork.PlateBorder)
-            ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (chipsInPanel) StatChipRow(detailStatEntries(stats), Modifier.fillMaxWidth())
-                    Button(
-                        onClick = callbacks::onPlay,
-                        modifier = Modifier.fillMaxWidth().height(58.dp),
-                        shape = WinZShapes.Medium,
-                        colors = ButtonDefaults.buttonColors(containerColor = controlAccentColor(), contentColor = Color.White)
-                    ) {
-                        Icon(TablerIcons.PlayerPlay, null, modifier = Modifier.size(30.dp))
-                        Spacer(Modifier.size(8.dp))
-                        Text(stringResource(R.string.ui_play), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items.forEach { DetailIconAction(it, Modifier.weight(1f), compactCaptions) }
-                    }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            shape = WinZShapes.Medium,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            items.forEach { item ->
+                val tint = when {
+                    item.destructive -> destructiveColor()
+                    item.accent -> controlAccentColor()
+                    else -> MaterialTheme.colorScheme.onSurface
                 }
+                DropdownMenuItem(
+                    text = { Text(item.listLabel, color = tint) },
+                    leadingIcon = { Icon(item.icon, null, tint = tint) },
+                    onClick = {
+                        expanded = false
+                        item.onClick()
+                    }
+                )
             }
         }
     }
 }
 
-// Top of the poster in landscape: clears the title block (two title lines + container).
+// Steam landscape poster: clears the title block (two title lines + container).
 internal val POSTER_TOP = 132.dp
 
 // Round plate for a control that sits on the artwork (back, favorite). Same translucent look as the
 // selected All / Favorites / Recent chip, but always light-on-dark: the artwork under it is darkened
 // by a scrim in every theme, so the White theme's dark glyph would vanish.
 @Composable
-internal fun ArtPlateButton(onClick: () -> Unit, modifier: Modifier, content: @Composable () -> Unit) {
+internal fun ArtPlateButton(onClick: () -> Unit, modifier: Modifier, size: Dp = 44.dp, content: @Composable () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = modifier.size(44.dp),
+        modifier = modifier.size(size),
         shape = WinZShapes.Medium,
         color = OnArtwork.PlateFill,
         contentColor = Color.White,
@@ -303,8 +289,8 @@ internal fun ArtPlateButton(onClick: () -> Unit, modifier: Modifier, content: @C
 
 // Favorite star on the same plate as the back arrow; filled and in the accent colour when set.
 @Composable
-internal fun FavoriteButton(favorite: Boolean, onToggle: () -> Unit, modifier: Modifier) {
-    ArtPlateButton(onClick = onToggle, modifier = modifier) {
+internal fun FavoriteButton(favorite: Boolean, onToggle: () -> Unit, modifier: Modifier, size: Dp = 44.dp) {
+    ArtPlateButton(onClick = onToggle, modifier = modifier, size = size) {
         Icon(
             if (favorite) TablerIcons.StarFilled else TablerIcons.Star,
             if (favorite) stringResource(R.string.ui_remove_from_favorites) else stringResource(R.string.ui_add_to_favorites),
@@ -381,17 +367,17 @@ internal fun usesAsBackground(ratio: Float, coverOnly: Boolean, coverIsUser: Boo
 //  - the user's own cover, wide enough (>= 1.3): the same, it is the background itself;
 //  - any other cover (downloaded portrait cover, the offline placeholder): a soft colour wash of it
 //    drifting behind, plus - in the portrait header only - the cover itself in front, at the top.
-//    (In landscape the user's own cover is a poster drawn above the scrims: see DetailPoster.)
+//    In landscape the caller can show a user cover as a separate poster.
 //  - the user's own cover keeps its own proportions instead of being cropped to 2:3.
 @Composable
-internal fun DetailArtwork(artwork: Bitmap?, artworkKey: String?, coverOnly: Boolean, coverIsUser: Boolean, landscape: Boolean, bottomReserve: Dp = 112.dp) {
+internal fun DetailArtwork(artwork: Bitmap?, artworkKey: String?, coverOnly: Boolean, coverIsUser: Boolean, landscape: Boolean, bottomReserve: Dp = 112.dp, bannerAlignment: Alignment = Alignment.Center) {
     if (artwork == null) return
     val image = artwork.asImageBitmap()
     val ratio = artwork.width.toFloat() / artwork.height.toFloat()
     val frameRatio = if (coverIsUser) ratio.coerceIn(0.5f, 1.29f) else 2f / 3f
     Box(Modifier.fillMaxSize().clipToBounds()) {
         if (usesAsBackground(artwork, coverOnly, coverIsUser)) {
-            Image(image, null, Modifier.fillMaxSize().kenBurns(), contentScale = ContentScale.Crop)
+            Image(image, null, Modifier.fillMaxSize().kenBurns(), alignment = bannerAlignment, contentScale = ContentScale.Crop)
         } else {
             // The soft wash used to be made right here in composition (a shrink + blur of the
             // full-size picture on the main thread, during the page's entrance). It is shared with
@@ -429,58 +415,211 @@ internal fun DetailArtwork(artwork: Bitmap?, artworkKey: String?, coverOnly: Boo
 }
 
 @Composable
-private fun PortraitDetail(title: String, subtitle: String, artwork: Bitmap?, artworkKey: String?, coverOnly: Boolean, coverIsUser: Boolean, fallback: Bitmap?, favorite: Boolean, stats: GameStats, items: List<DetailActionItem>, callbacks: GameDetailCallbacks, toggleFavorite: () -> Unit) {
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        // Taller than the old 1.28 header: the stat chips sit under the title, over the picture.
-        Box(Modifier.fillMaxWidth().aspectRatio(1.12f).background(MaterialTheme.colorScheme.surface)) {
-            if (artwork != null) DetailArtwork(artwork, artworkKey, coverOnly, coverIsUser, landscape = false, bottomReserve = 150.dp)
-            else if (fallback != null) IconTile(null, fallback, Modifier.fillMaxSize())
-            // A little more scrim at the top than before: the two plates sit right on the picture.
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(.38f), Color.Transparent, Color.Black.copy(.88f)))))
-            ArtPlateButton(
-                onClick = callbacks::onBack,
-                modifier = Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = 14.dp)
-            ) { Icon(TablerIcons.ArrowLeft, stringResource(R.string.ui_back), modifier = Modifier.size(24.dp)) }
-            FavoriteButton(favorite, toggleFavorite, Modifier.align(Alignment.TopEnd).padding(end = 14.dp, top = 14.dp))
-            Column(Modifier.align(Alignment.BottomStart).padding(22.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(subtitle, color = OnArtwork.TextSecondary, style = MaterialTheme.typography.bodyMedium)
-                // Same as landscape: the chips are there from the first frame (dashes until the numbers
-                // are read), so the title block above them does not jump up when the stats arrive.
-                Spacer(Modifier.height(6.dp))
-                StatChips(stats, modifier = Modifier.fillMaxWidth())
+private fun PortraitDetail(
+    title: String,
+    subtitle: String,
+    artwork: Bitmap?,
+    artworkKey: String?,
+    coverOnly: Boolean,
+    coverIsUser: Boolean,
+    fallback: Bitmap?,
+    favorite: Boolean,
+    stats: GameStats,
+    items: List<DetailActionItem>,
+    callbacks: GameDetailCallbacks,
+    toggleFavorite: () -> Unit
+) {
+    val background = MaterialTheme.colorScheme.background
+    BoxWithConstraints(Modifier.fillMaxSize().background(background)) {
+        val extraTextHeight = 88.dp * (LocalDensity.current.fontScale - 1f).coerceAtLeast(0f)
+        val artworkHeight = (maxWidth * 0.78f).coerceIn(224.dp, 460.dp) + extraTextHeight
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(Modifier.fillMaxWidth().height(artworkHeight).background(MaterialTheme.colorScheme.surface)) {
+                if (artwork != null) {
+                    DetailArtwork(
+                        artwork, artworkKey, coverOnly, coverIsUser,
+                        landscape = false, bottomReserve = 78.dp, bannerAlignment = BiasAlignment(0.34f, 0f)
+                    )
+                } else if (fallback != null) {
+                    IconTile(null, fallback, Modifier.fillMaxSize().padding(bottom = 64.dp))
+                }
+
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = 0.34f),
+                    0.37f to Color.Transparent
+                )))
+                Box(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.22f to background.copy(alpha = 0.93f),
+                        1f to background
+                    )),
+                    contentAlignment = Alignment.Center
+                ) {
+                    DetailHeading(
+                        title, subtitle, 36.sp, 15.sp,
+                        Modifier.widthIn(max = 720.dp).fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        shadow = null
+                    )
+                }
+                Row(
+                    Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    ArtPlateButton(callbacks::onBack, Modifier) {
+                        Icon(TablerIcons.ArrowLeft, stringResource(R.string.ui_back), Modifier.size(24.dp))
+                    }
+                    FavoriteButton(favorite, toggleFavorite, Modifier)
+                }
+            }
+            Column(
+                Modifier.widthIn(max = 720.dp).fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                    .padding(start = 18.dp, end = 18.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                DetailStats(detailStatEntries(stats), columns = 2, onArtwork = false)
+                DetailPlayButton(callbacks::onPlay, Modifier.fillMaxWidth(), 54.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items.forEach { DetailAction(it, Modifier.fillMaxWidth(), minHeight = 48.dp) }
+                }
             }
         }
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(
-                onClick = callbacks::onPlay,
-                modifier = Modifier.fillMaxWidth().height(54.dp),
-                shape = WinZShapes.Medium,
-                colors = ButtonDefaults.buttonColors(containerColor = controlAccentColor(), contentColor = Color.White)
-            ) { Icon(TablerIcons.PlayerPlay, null); Spacer(Modifier.size(8.dp)); Text(stringResource(R.string.ui_play), fontWeight = FontWeight.Bold) }
-            items.forEach { DetailAction(it, Modifier.fillMaxWidth()) }
-            Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun DetailHeading(
+    title: String,
+    subtitle: String,
+    titleSize: TextUnit,
+    subtitleSize: TextUnit,
+    modifier: Modifier,
+    color: Color = Color.White,
+    secondaryColor: Color = OnArtwork.TextSecondary,
+    shadow: Shadow? = Shadow(OnArtwork.TextShadow, Offset(0f, 2f), 6f)
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            title, color = color,
+            style = MaterialTheme.typography.headlineLarge.copy(
+                fontSize = titleSize, lineHeight = titleSize * 1.12f, shadow = shadow
+            ),
+            fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            subtitle, color = secondaryColor,
+            style = MaterialTheme.typography.bodyLarge.copy(fontSize = subtitleSize, shadow = shadow),
+            maxLines = 2, overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun DetailPlayButton(onClick: () -> Unit, modifier: Modifier, minHeight: Dp) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = minHeight),
+        shape = WinZShapes.Medium,
+        colors = ButtonDefaults.buttonColors(containerColor = controlAccentColor(), contentColor = Color.White)
+    ) {
+        Icon(TablerIcons.PlayerPlay, null, Modifier.size(26.dp))
+        Spacer(Modifier.size(6.dp))
+        Text(
+            stringResource(R.string.ui_play),
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+@Composable
+private fun DetailStats(entries: List<StatEntry>, columns: Int, onArtwork: Boolean) {
+    val labelColor = if (onArtwork) OnArtwork.TextSecondary else MaterialTheme.colorScheme.onSurfaceVariant
+    val valueColor = if (onArtwork) OnArtwork.Text else MaterialTheme.colorScheme.onSurface
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        entries.chunked(columns).forEach { entriesInRow ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                entriesInRow.forEachIndexed { index, entry ->
+                    if (onArtwork) {
+                        Row(
+                            Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (index > 0) {
+                                Box(Modifier.width(1.dp).height(34.dp).background(OnArtwork.PlateBorder))
+                                Spacer(Modifier.width(10.dp))
+                            }
+                            DetailStatContent(entry, labelColor, valueColor, 20.sp)
+                        }
+                    } else {
+                        Surface(
+                            Modifier.weight(1f),
+                            shape = WinZShapes.Small,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Box(Modifier.heightIn(min = 52.dp).padding(horizontal = 10.dp, vertical = 7.dp)) {
+                                DetailStatContent(entry, labelColor, valueColor, 16.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailStatContent(entry: StatEntry, labelColor: Color, valueColor: Color, valueSize: TextUnit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(entry.icon, null, Modifier.size(18.dp), tint = labelColor)
+        Column {
+            Text(
+                entry.label, color = labelColor, style = MaterialTheme.typography.labelMedium,
+                maxLines = 2, overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                entry.value, color = valueColor,
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = valueSize).tabularNumbers(),
+                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
 
 // Full-width row of the portrait list: theme surface and outline; only a destructive row is red.
 @Composable
-internal fun DetailAction(item: DetailActionItem, modifier: Modifier) {
+internal fun DetailAction(item: DetailActionItem, modifier: Modifier, minHeight: Dp = 54.dp) {
     val tint = if (item.destructive) destructiveColor() else MaterialTheme.colorScheme.onSurface
     Surface(
         onClick = item.onClick,
-        modifier = modifier.height(54.dp),
+        modifier = modifier,
         shape = WinZShapes.Medium,
         // Destructive keeps the regular fill and outline; only its icon and label are red.
         color = MaterialTheme.colorScheme.surface,
         contentColor = tint,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = minHeight).padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Icon(item.icon, null)
             Spacer(Modifier.size(10.dp))
-            Text(item.listLabel, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(item.listLabel, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -492,16 +631,6 @@ internal fun DetailAction(item: DetailActionItem, modifier: Modifier) {
 internal class StatEntry(val icon: ImageVector, val label: String, val value: String, val minValueWidth: Dp = 0.dp)
 
 private val SIZE_VALUE_MIN_WIDTH = 60.dp
-
-// The chips are measured, not guessed, so no chip is ever left alone on a second line under another:
-//  1. one row at full size when it fits;
-//  2. else the whole row is shrunk evenly (icons, text and gaps) just enough to fit, down to 80%;
-//  3. else (a very narrow spot) two equal columns at full size, so the last chip sits in a tidy grid.
-@Composable
-private fun StatChips(stats: GameStats, modifier: Modifier = Modifier) {
-    val entries = detailStatEntries(stats)
-    if (entries.isNotEmpty()) StatChipRow(entries, modifier)
-}
 
 // The chips of the game page. Until the numbers are read (stats.loaded) every value is a dash, so the
 // chips can be drawn from the very first frame instead of appearing after the read.
@@ -534,6 +663,7 @@ internal fun rememberStatEntries(stats: GameStats, always: Boolean = false): Lis
     }
 }
 
+// Use a single row when it fits, or two equal columns if the chips would need to shrink below 80%.
 @Composable
 internal fun StatChipRow(entries: List<StatEntry>, modifier: Modifier = Modifier) {
     if (entries.isEmpty()) return

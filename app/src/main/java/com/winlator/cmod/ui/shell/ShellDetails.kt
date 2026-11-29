@@ -8,7 +8,6 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.ui.platform.LocalConfiguration
@@ -62,7 +61,7 @@ internal class DetailEntry(val detail: ShellDetail, val id: Long) {
 
 private const val DETAIL_ENTER_MS = 220
 private const val DETAIL_EXIT_MS = 160
-private const val GAME_FADE_MS = 180
+private const val LANDSCAPE_GAME_EXIT_MS = 180
 
 @Composable
 internal fun DetailLayer(controller: MainShellController) {
@@ -72,15 +71,10 @@ internal fun DetailLayer(controller: MainShellController) {
     entries.forEachIndexed { index, entry ->
         key(entry.id) {
             val isTop = index == topActiveIndex
-            // Keep the fade for landscape game details and the slide for other destinations.
-            val zoom = landscape && entry.detail is ShellDetail.GameDetail
-            val enter: EnterTransition = if (zoom)
-                fadeIn(tween(GAME_FADE_MS, easing = FastOutSlowInEasing))
-            else
-                fadeIn(tween(DETAIL_ENTER_MS, easing = LinearOutSlowInEasing)) +
-                    slideInHorizontally(tween(DETAIL_ENTER_MS, easing = LinearOutSlowInEasing)) { it / 10 }
-            val exit: ExitTransition = if (zoom)
-                fadeOut(tween(GAME_FADE_MS, easing = FastOutSlowInEasing))
+            val enter = fadeIn(tween(DETAIL_ENTER_MS, easing = LinearOutSlowInEasing)) +
+                slideInHorizontally(tween(DETAIL_ENTER_MS, easing = LinearOutSlowInEasing)) { it / 10 }
+            val exit: ExitTransition = if (landscape && entry.detail is ShellDetail.GameDetail)
+                fadeOut(tween(LANDSCAPE_GAME_EXIT_MS, easing = FastOutSlowInEasing))
             else
                 fadeOut(tween(DETAIL_EXIT_MS, easing = FastOutLinearInEasing)) +
                     slideOutHorizontally(tween(DETAIL_EXIT_MS, easing = FastOutLinearInEasing)) { it / 10 }
