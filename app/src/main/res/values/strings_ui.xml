@@ -35,7 +35,7 @@
     <string name="ui_filter_all">All</string>
     <string name="ui_filter_favorites">Favorites</string>
     <string name="ui_filter_recent">Recent</string>
-    <string name="ui_view_details">View details</string>
+    <string name="ui_view_details">Details</string>
     <string name="ui_container">Container</string>
     <string name="ui_enter_container">Enter container</string>
     <string name="ui_backup">Backup</string>

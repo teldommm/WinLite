@@ -195,7 +195,7 @@ internal fun LibraryRoot(
             }
             if (grid && (landscape || visible.size > 1)) {
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(if (landscape) 204.dp else 138.dp),
+                    columns = GridCells.Adaptive(172.dp),
                     state = gridState,
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(bottom = bottomPadding),
@@ -210,7 +210,7 @@ internal fun LibraryRoot(
                 Column(
                     Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = bottomPadding)
                 ) {
-                    LibraryPreviewCard(selection, cb)
+                    LibraryPreviewCard(selection, cb, bannerHeight = 155.dp)
                 }
             } else {
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -236,7 +236,7 @@ internal fun LibraryRoot(
                     }
                     if (landscape && selection != null) {
                         BoxWithConstraints(Modifier.weight(.62f).padding(bottom = bottomPadding)) {
-                            val bannerHeight = minOf(maxWidth / 2.1f, maxOf(76.dp, maxHeight - 104.dp))
+                            val bannerHeight = minOf(224.dp, maxWidth / 2.1f, maxOf(76.dp, maxHeight - 104.dp))
                             AnimatedContent(
                                 targetState = selection,
                                 contentKey = { it.id },
@@ -267,7 +267,7 @@ private fun LibraryLandscapeHeader(activity: MainActivity?, grid: Boolean, query
         LibraryHeaderActions(
             activity, grid, query, cb,
             modifier = Modifier.align(Alignment.CenterEnd).width(actionsWidth).height(ShellChrome.LandscapeHeaderHeight),
-            actionSize = minOf(44.dp, actionsWidth / 5)
+            actionSize = minOf(39.dp, actionsWidth / 5)
         )
     }
 }
@@ -277,7 +277,7 @@ private fun LibraryPortraitHeader(activity: MainActivity?, grid: Boolean, query:
     LibraryHeaderActions(
         activity, grid, query, cb,
         modifier = Modifier.fillMaxWidth().height(ShellChrome.PortraitHeaderHeight),
-        actionSize = if (LocalConfiguration.current.screenWidthDp < 380) 34.dp else 40.dp,
+        actionSize = if (LocalConfiguration.current.screenWidthDp < 380) 34.dp else 38.dp,
         showTitle = true
     )
 }
@@ -519,13 +519,13 @@ private fun CompactArtworkCard(
         border = BorderStroke(1.dp, outline)
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 8.dp, top = 3.dp, bottom = 3.dp),
+            Modifier.fillMaxWidth().height(92.dp).padding(start = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             ArtworkCompat(
                 item.iconPath ?: item.coverPath ?: item.generatedCoverPath,
                 item.fallbackIcon,
-                Modifier.size(36.dp).clip(WinZShapes.Small)
+                Modifier.size(68.dp).clip(WinZShapes.Small)
             )
             Spacer(Modifier.width(9.dp))
             LibraryGameLabels(item, Modifier.weight(1f))
@@ -539,7 +539,7 @@ private fun CompactArtworkCard(
 @Composable
 private fun BannerArtworkCard(item: LibraryItem, cb: LibraryCallbacks, modifier: Modifier = Modifier) {
     Surface(
-        modifier = modifier.fillMaxWidth().combinedClickable(
+        modifier = modifier.fillMaxWidth().aspectRatio(.72f).combinedClickable(
             onClick = { cb.onOpen(item.shortcutPath) },
             onLongClick = { cb.onAction(item.shortcutPath, LibraryComposeHost.ACTION_SETTINGS) }
         ),
@@ -548,11 +548,11 @@ private fun BannerArtworkCard(item: LibraryItem, cb: LibraryCallbacks, modifier:
         border = BorderStroke(1.dp, hairlineColor())
     ) {
         Column(Modifier.padding(5.dp)) {
-            Box(Modifier.fillMaxWidth().aspectRatio(2.5f).clip(WinZShapes.Medium)) {
+            Box(Modifier.fillMaxWidth().weight(1f).clip(WinZShapes.Medium)) {
                 LibraryBanner(item, cb, Modifier.fillMaxSize(), animated = false)
                 Box(Modifier.align(Alignment.TopEnd)) { MenuButtonCompat(item, cb, onArtwork = true) }
             }
-            Row(Modifier.fillMaxWidth().padding(start = 5.dp, top = 3.dp, end = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(48.dp).padding(start = 5.dp, end = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                 LibraryGameLabels(item, Modifier.weight(1f))
                 PlayCompat(item, cb)
             }
@@ -561,7 +561,7 @@ private fun BannerArtworkCard(item: LibraryItem, cb: LibraryCallbacks, modifier:
 }
 
 @Composable
-private fun LibraryPreviewCard(item: LibraryItem, cb: LibraryCallbacks, bannerHeight: Dp? = null) {
+private fun LibraryPreviewCard(item: LibraryItem, cb: LibraryCallbacks, bannerHeight: Dp) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = WinZShapes.Large,
@@ -571,9 +571,7 @@ private fun LibraryPreviewCard(item: LibraryItem, cb: LibraryCallbacks, bannerHe
         Column(Modifier.padding(6.dp)) {
             LibraryBanner(
                 item, cb,
-                Modifier.fillMaxWidth().then(
-                    if (bannerHeight == null) Modifier.aspectRatio(2.1f) else Modifier.height(bannerHeight)
-                ).clip(WinZShapes.Medium)
+                Modifier.fillMaxWidth().height(bannerHeight).clip(WinZShapes.Medium)
             )
             Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 LibraryGameLabels(item, Modifier.weight(1f), large = true)
@@ -670,7 +668,7 @@ private fun PlayCompat(item: LibraryItem, cb: LibraryCallbacks, showLabel: Boole
         contentColor = Color.White
     ) {
         Row(
-            modifier = if (showLabel) Modifier.height(36.dp).padding(horizontal = 12.dp) else Modifier.size(34.dp),
+            modifier = if (showLabel) Modifier.height(38.dp).padding(horizontal = 12.dp) else Modifier.size(38.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
