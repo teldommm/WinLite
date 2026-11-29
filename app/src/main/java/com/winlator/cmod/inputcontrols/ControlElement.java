@@ -702,18 +702,20 @@ public class ControlElement {
     private static final int SURFACE_ALPHA = 66;
     private static final int SOFT_SURFACE_ALPHA = 36;
     private static final int OUTLINE_ALPHA = 48;
+    private static final int SOFT_OUTLINE_ALPHA = 72;
     private static final int PRESSED_SURFACE_ALPHA = 74;
     private static final int SOFT_PRESSED_SURFACE_ALPHA = 28;
     private static final int PRESSED_OUTLINE_ALPHA = 78;
-    private static final int SOFT_PRESSED_OUTLINE_ALPHA = 65;
-    private static final int INNER_HIGHLIGHT_ALPHA = 20;
-    private static final int PRESSED_INNER_HIGHLIGHT_ALPHA = 55;
+    private static final int SOFT_PRESSED_OUTLINE_ALPHA = 100;
+    private static final float SOFT_OUTLINE_WIDTH_SCALE = 0.70f;
+    private static final int INNER_HIGHLIGHT_ALPHA = 28;
+    private static final int PRESSED_INNER_HIGHLIGHT_ALPHA = 63;
     private static final int PRESSED_HALO_ALPHA = 48;
     private static final int SOFT_PRESSED_HALO_ALPHA = 11;
     private static final float PRESSED_HALO_SIGMA_RATIO = 0.16f;
     private static final int STICK_THUMB_ALPHA = 88;
     private static final int STICK_THUMB_OUTLINE_ALPHA = 68;
-    private static final int STICK_HELD_BASE_HIGHLIGHT_ALPHA = 38;
+    private static final int STICK_HELD_BASE_HIGHLIGHT_ALPHA = 47;
     private static final int STICK_HELD_THUMB_HIGHLIGHT_ALPHA = 16;
     private static final float STICK_THUMB_RADIUS_RATIO = 0.54f;
     private static final Typeface LABEL_TYPEFACE = Typeface.create("sans-serif", Typeface.BOLD);
@@ -783,6 +785,11 @@ public class ControlElement {
         return type == Type.BUTTON || type == Type.D_PAD || type == Type.STICK;
     }
 
+    private float getSurfaceOutlineWidth() {
+        float width = getOutlineWidth();
+        return usesSoftSurface() ? width * SOFT_OUTLINE_WIDTH_SCALE : width;
+    }
+
     private int getSurfaceFill(int accent, int fillColor, boolean active) {
         boolean soft = usesSoftSurface();
         if (active && type != Type.STICK) {
@@ -798,8 +805,10 @@ public class ControlElement {
     }
 
     private int getSurfaceOutline(int accent, int fillColor, boolean active) {
-        int pressedAlpha = usesSoftSurface() ? SOFT_PRESSED_OUTLINE_ALPHA : PRESSED_OUTLINE_ALPHA;
-        return withAlpha(tintSurface(SOFT_OUTLINE, accent, fillColor, 0.55f), active ? pressedAlpha : OUTLINE_ALPHA);
+        boolean soft = usesSoftSurface();
+        int alpha = active ? (soft ? SOFT_PRESSED_OUTLINE_ALPHA : PRESSED_OUTLINE_ALPHA)
+                : (soft ? SOFT_OUTLINE_ALPHA : OUTLINE_ALPHA);
+        return withAlpha(tintSurface(SOFT_OUTLINE, accent, fillColor, 0.55f), alpha);
     }
 
     private void drawPressedHalo(Canvas canvas, Paint paint, float radius, int accent, int fillColor, boolean active) {
@@ -830,7 +839,7 @@ public class ControlElement {
         drawPressedHalo(canvas, paint, radius, accent, fillColor, active);
         canvas.drawRoundRect(left, top, right, bottom, radius, radius, paint);
         drawSurfaceHighlight(canvas, paint, radius, accent, fillColor, active);
-        setupPaint(paint, Paint.Style.STROKE, getSurfaceOutline(accent, fillColor, active), getOutlineWidth());
+        setupPaint(paint, Paint.Style.STROKE, getSurfaceOutline(accent, fillColor, active), getSurfaceOutlineWidth());
         canvas.drawRoundRect(left, top, right, bottom, radius, radius, paint);
     }
 
@@ -842,7 +851,7 @@ public class ControlElement {
         drawPressedHalo(canvas, paint, radius, accent, fillColor, active);
         canvas.drawCircle(cx, cy, radius, paint);
         drawSurfaceHighlight(canvas, paint, radius, accent, fillColor, active);
-        setupPaint(paint, Paint.Style.STROKE, getSurfaceOutline(accent, fillColor, active), getOutlineWidth());
+        setupPaint(paint, Paint.Style.STROKE, getSurfaceOutline(accent, fillColor, active), getSurfaceOutlineWidth());
         canvas.drawCircle(cx, cy, radius, paint);
     }
 
