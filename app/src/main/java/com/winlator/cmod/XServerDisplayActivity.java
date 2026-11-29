@@ -773,11 +773,10 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
         Runnable runnable = () -> {
             setupUI();
-            setupSidebarInputControls();
             if (controlsProfile.isEmpty()) {
-
                 simulateConfirmInputControlsDialog();
             }
+            setupSidebarInputControls();
             Executors.newSingleThreadExecutor().execute(() -> {
                 // Before Wine starts: link this game's save profile (Winlator/saves) into the container.
                 SaveProfiles.apply(this, container, shortcut);
@@ -2593,13 +2592,11 @@ public class XServerDisplayActivity extends AppCompatActivity {
         editor.apply();
 
         int selectedProfileIndex = preferences.getInt("selected_profile_index", -1);
+        ArrayList<ControlsProfile> profiles = inputControlsManager.getProfiles(true);
 
-        if (selectedProfileIndex >= 0 && selectedProfileIndex < inputControlsManager.getProfiles().size()) {
-
-            ControlsProfile profile = inputControlsManager.getProfiles().get(selectedProfileIndex);
-            showInputControls(profile);
+        if (selectedProfileIndex >= 0 && selectedProfileIndex < profiles.size()) {
+            showInputControls(profiles.get(selectedProfileIndex));
         } else {
-
             hideInputControls();
         }
 
