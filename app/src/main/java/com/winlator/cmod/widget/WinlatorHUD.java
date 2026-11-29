@@ -87,8 +87,7 @@ public class WinlatorHUD extends View {
             | Paint.SUBPIXEL_TEXT_FLAG | Paint.LINEAR_TEXT_FLAG;
     private static final long STATS_INTERVAL_MS = 1500L;
     private static final float DRAG_THRESH = 10f;
-    private static final String AVG_EMPTY = "—";
-    private static final int GRAPH_SAMPLES = 40;
+    private static final int GRAPH_SAMPLES = 28;
     private static final int GRAPH_MIN_FPS = 30;
     private static final int GRAPH_MAX_FPS = 120;
     private static final double GRAPH_LOG_SPAN = Math.log((double) GRAPH_MAX_FPS / GRAPH_MIN_FPS);
@@ -175,7 +174,7 @@ public class WinlatorHUD extends View {
 
     private volatile String strGpu = "N/A", strCpuUsage = "N/A", strCpuTemp = "";
     private volatile String strRam = "N/A", strPwr = "N/A", strTmp = "", strFps = "0";
-    private String strAvg = AVG_EMPTY;
+    private String strAvg = "";
     private volatile String strRend = "Vulkan", gpuNameLabel = "";
 
     private volatile float wDynGpu, wDynCpuUsage, wDynCpuTemp, wDynRam, wDynPwr;
@@ -915,12 +914,14 @@ public class WinlatorHUD extends View {
     }
 
     private void updateAverageText(double ms) {
-        String value = ms > 0 ? String.format(Locale.US, "%.1fms", ms) : AVG_EMPTY;
+        String value = ms > 0 ? String.format(Locale.US, "%.1fms", ms) : "";
         if (!value.equals(strAvg)) {
+            boolean visibilityChanged = strAvg.isEmpty() != value.isEmpty();
             float previousWidth = Math.max(wValAvgMs, wDynAvg);
             strAvg = value;
             wDynAvg = pVal.measureText(strAvg);
-            if ((showMask & SHOW_AVG_MS) != 0 && Math.max(wValAvgMs, wDynAvg) != previousWidth) {
+            if ((showMask & SHOW_AVG_MS) != 0
+                    && (visibilityChanged || Math.max(wValAvgMs, wDynAvg) != previousWidth)) {
                 requestRelayout();
             }
         }
@@ -1037,7 +1038,7 @@ public class WinlatorHUD extends View {
             hasGroup = true;
         }
 
-        if ((showMask & SHOW_FRAME_STATS) != 0) {
+        if ((frameStatsMask(false) & SHOW_FRAME_STATS) != 0) {
             if (hasGroup) x += drawSep(canvas, x, rowCenterY);
             drawFrameStats(canvas, x, rowCenterY, contentWidth - PAD);
         }
@@ -1124,7 +1125,7 @@ public class WinlatorHUD extends View {
             baseline += lineH;
         }
 
-        if ((showMask & SHOW_FPS_VALUES) != 0) {
+        if ((frameStatsMask(false) & SHOW_FPS_VALUES) != 0) {
             drawFpsValues(canvas, PAD, baseline);
             baseline += lineH;
         }
@@ -1135,13 +1136,19 @@ public class WinlatorHUD extends View {
         }
     }
 
+    private int frameStatsMask(boolean reserveWidth) {
+        int mask = showMask & SHOW_FRAME_STATS;
+        return reserveWidth || !strAvg.isEmpty() ? mask : mask & ~SHOW_AVG_MS;
+    }
+
     private float measureFpsValues(boolean reserveWidth) {
-        boolean showFps = (showMask & SHOW_FPS) != 0;
+        int mask = frameStatsMask(reserveWidth);
+        boolean showFps = (mask & SHOW_FPS) != 0;
         float width = 0f;
         if (showFps) {
             width = wLabelFps + (reserveWidth ? Math.max(wValFps, wDynFps) : wDynFps);
         }
-        if ((showMask & SHOW_AVG_MS) != 0) {
+        if ((mask & SHOW_AVG_MS) != 0) {
             width += (showFps ? pairGap : 0f)
                     + (reserveWidth ? Math.max(wValAvgMs, wDynAvg) : wDynAvg);
         }
@@ -1149,15 +1156,16 @@ public class WinlatorHUD extends View {
     }
 
     private float measureFrameStats(boolean reserveWidth) {
-        if ((showMask & SHOW_FRAME_GRAPH) == 0) return measureFpsValues(reserveWidth);
-        if ((showMask & SHOW_FPS_VALUES) == 0) return horizontalGraphWidth;
+        int mask = frameStatsMask(reserveWidth);
+        if ((mask & SHOW_FRAME_GRAPH) == 0) return measureFpsValues(reserveWidth);
+        if ((mask & SHOW_FPS_VALUES) == 0) return horizontalGraphWidth;
 
         float valuesWidth = measureFpsValues(reserveWidth);
         float graphWidth = horizontalGraphWidth;
         if (!reserveWidth) {
-            boolean showFps = (showMask & SHOW_FPS) != 0;
+            boolean showFps = (mask & SHOW_FPS) != 0;
             float typicalValuesWidth = showFps ? wLabelFps + wFpsThreeDigits : 0f;
-            if ((showMask & SHOW_AVG_MS) != 0) {
+            if ((mask & SHOW_AVG_MS) != 0) {
                 typicalValuesWidth += (showFps ? pairGap : 0f) + wAvgMsTwoDigits;
             }
             // Let the graph absorb one digit's width without leaving empty space after it.
@@ -1169,20 +1177,21 @@ public class WinlatorHUD extends View {
     }
 
     private void drawFpsValues(Canvas canvas, float x, float baseline) {
-        boolean showFps = (showMask & SHOW_FPS) != 0;
+        int mask = frameStatsMask(false);
+        boolean showFps = (mask & SHOW_FPS) != 0;
         if (showFps) {
             canvas.drawText("FPS ", x, baseline, pFps);
             canvas.drawText(strFps, x + wLabelFps, baseline, pVal);
             x += wLabelFps + wDynFps;
         }
-        if ((showMask & SHOW_AVG_MS) != 0) {
+        if ((mask & SHOW_AVG_MS) != 0) {
             if (showFps) x += pairGap;
             canvas.drawText(strAvg, x, baseline, pVal);
         }
     }
 
     private void drawFrameStats(Canvas canvas, float x, float rowCenterY, float graphRight) {
-        boolean showValues = (showMask & SHOW_FPS_VALUES) != 0;
+        boolean showValues = (frameStatsMask(false) & SHOW_FPS_VALUES) != 0;
         if (showValues) {
             drawFpsValues(canvas, x, rowCenterY + textBaselineOffset);
             x += measureFpsValues(false);
@@ -1302,7 +1311,7 @@ public class WinlatorHUD extends View {
             width += wLabelTmp + (reserveWidth ? Math.max(wValTemp, wDynTmp) : wDynTmp);
             groups++;
         }
-        if ((showMask & SHOW_FRAME_STATS) != 0) {
+        if ((frameStatsMask(reserveWidth) & SHOW_FRAME_STATS) != 0) {
             width += measureFrameStats(reserveWidth);
             groups++;
         }
@@ -1345,7 +1354,7 @@ public class WinlatorHUD extends View {
         if ((showMask & SHOW_BATTERY_TEMP) != 0) {
             width = Math.max(width, PAD * 2 + wLabelTmp + wDynTmp);
         }
-        if ((showMask & SHOW_FPS_VALUES) != 0) {
+        if ((frameStatsMask(false) & SHOW_FPS_VALUES) != 0) {
             width = Math.max(width, PAD * 2 + measureFpsValues(false));
         }
         if ((showMask & SHOW_FRAME_GRAPH) != 0) {
@@ -1458,7 +1467,7 @@ public class WinlatorHUD extends View {
         if ((showMask & SHOW_POWER) != 0) rows++;
         else if ((showMask & SHOW_CHARGE_STATE) != 0 && snapCharging) rows++;
         if ((showMask & SHOW_BATTERY_TEMP) != 0) rows++;
-        if ((showMask & SHOW_FPS_VALUES) != 0) rows++;
+        if ((frameStatsMask(false) & SHOW_FPS_VALUES) != 0) rows++;
         if ((showMask & SHOW_FRAME_GRAPH) != 0) rows++;
         return Math.max(1, rows);
     }
