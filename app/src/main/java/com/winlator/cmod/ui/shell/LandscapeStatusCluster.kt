@@ -57,21 +57,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-// Landscape status block: clock · network · battery, pinned top-end next to LandscapeNavGroup.
-//
-// Landscape runs fully immersive (WinZSystemBars hides the system bars), so none of this is
-// visible there. Re-enabling the real status bar would cost ~24dp of height on every screen, so
-// MainShell draws this small card in the header band instead — same card style as the nav group,
-// same height, so the two read as one piece of chrome.
-//
-// Geometry is fixed on purpose (ShellChrome.landscapeStatusWidth): the header of every screen
-// reserves ShellChrome.LandscapeNavReserve, and that number must not depend on what the clock or
-// the battery currently says. Text is sized in dp (font scale ignored) and uses tabular digits for
-// the same reason.
-//
-// Registrations live only while the card is composed (landscape, no detail screen) AND the
-// activity is resumed — see rememberStatusState.
-
+// Mirrors system status in immersive landscape, with stable widths for the header actions.
 private enum class NetKind { None, Wifi, Cellular, Other }
 
 @Stable

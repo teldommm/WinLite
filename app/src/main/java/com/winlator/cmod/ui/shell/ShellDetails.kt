@@ -72,8 +72,7 @@ internal fun DetailLayer(controller: MainShellController) {
     entries.forEachIndexed { index, entry ->
         key(entry.id) {
             val isTop = index == topActiveIndex
-            // A game opened from the landscape cover carousel only fades in/out; every other
-            // detail keeps the sideways slide.
+            // Keep the fade for landscape game details and the slide for other destinations.
             val zoom = landscape && entry.detail is ShellDetail.GameDetail
             val enter: EnterTransition = if (zoom)
                 fadeIn(tween(GAME_FADE_MS, easing = FastOutSlowInEasing))

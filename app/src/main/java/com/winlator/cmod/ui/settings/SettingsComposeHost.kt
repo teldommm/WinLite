@@ -154,7 +154,7 @@ internal fun SettingsScreen(model: SettingsModel, callbacks: SettingsCallbacks) 
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (landscape) {
-            LandscapeScreenHeader(uiStr(R.string.settings))
+            LandscapeScreenHeader()
         } else {
             PortraitMainHeader(uiStr(R.string.settings))
         }

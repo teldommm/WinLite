@@ -13,10 +13,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -232,27 +232,20 @@ private fun MainShell(controller: MainShellController, listener: MainShellListen
             )
         }
 
-        // Landscape: the nav group and the status card (clock / network / battery — the system
-        // bars are hidden in landscape) are one static row in the header band; screens reserve
-        // its space (ShellChrome.LandscapeNavReserve) and draw only their title and actions.
         AnimatedVisibility(
             visible = landscape && !controller.detailActive,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .zIndex(2f)
-                .padding(top = 2.dp, end = ShellChrome.LandscapeChromeEndMargin),
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(2f),
             enter = fadeIn(tween(ENTER_MS)),
             exit = fadeOut(tween(EXIT_MS))
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(ShellChrome.LandscapeChromeGap),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Box(Modifier.fillMaxWidth().height(ShellChrome.LandscapeHeaderHeight)) {
                 LandscapeNavGroup(
                     selected = controller.selectedTab,
-                    onNavigate = { listener.onNavigate(it) }
+                    onNavigate = { listener.onNavigate(it) },
+                    modifier = Modifier.align(Alignment.CenterStart)
+                        .padding(start = ShellChrome.LandscapeChromeMargin)
                 )
-                LandscapeStatusCluster()
+                LandscapeStatusCluster(Modifier.align(Alignment.Center))
             }
         }
 

@@ -253,6 +253,10 @@ object TablerIcons {
             "M7 4 v16 l13 -8 l-13 -8")
     }
 
+    val PlayerPlayFilled: ImageVector by lazy {
+        icon("PlayerPlayFilled", "M7 4 v16 l13 -8 Z", filled = true)
+    }
+
     val PlayerPause: ImageVector by lazy {
         icon("PlayerPause",
             "M6 6 a1 1 0 0 1 1 -1 h2 a1 1 0 0 1 1 1 v12 a1 1 0 0 1 -1 1 h-2 a1 1 0 0 1 -1 -1 l0 -12",

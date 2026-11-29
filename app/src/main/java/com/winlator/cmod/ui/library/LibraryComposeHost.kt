@@ -44,6 +44,7 @@ data class LibraryItem(
 interface LibraryCallbacks {
     fun onOpen(shortcutPath: String)
     fun onRun(shortcutPath: String)
+    fun onPreviewSelected(shortcutPath: String)
     fun onGridViewChanged(gridView: Boolean)
     fun onAction(shortcutPath: String, action: String)
     fun onArtworkNeeded(shortcutPath: String, kind: String)
@@ -142,7 +143,7 @@ internal fun LibraryContent(controller: LibraryComposeController, callbacks: Lib
     LaunchedEffect(Unit) { controller.revealedOnce = true }
     FadeInOnShow(enabled = animateReveal) {
         CompositionLocalProvider(LocalLibrarySearchActive provides controller.searchActive) {
-            LibraryRootWithoutEmptyDescription(
+            LibraryRoot(
                 controller.items.value,
                 controller.grid.value,
                 controller.query.value,

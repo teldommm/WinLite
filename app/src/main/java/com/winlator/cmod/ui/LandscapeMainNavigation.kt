@@ -5,8 +5,7 @@ import android.os.Build
 import android.view.View
 import android.view.WindowManager
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -17,18 +16,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.winlator.cmod.MainActivity
-import com.winlator.cmod.R
 import com.winlator.cmod.ui.theme.WinZSystemBars
 import com.winlator.cmod.ui.theme.setLegacySystemBarColors
 
@@ -66,41 +64,16 @@ fun KeepLandscapeChromeHidden(activity: MainActivity?) {
     }
 }
 
-// Shared geometry between MainShell's floating landscape chrome and the screens' own landscape
-// headers. The shell draws the destinations (Library / Input Controls / Settings) as one static
-// group pinned top-end, centred in the header band, with the status card (clock / network /
-// battery) to its right; each screen draws only its title and its own actions, and keeps
-// LandscapeNavReserve free at the end so they never sit under either of them.
 object ShellChrome {
     val LandscapeHeaderHeight = 54.dp
-
-    // Nav group: 3 × 44dp cells + 2 × 2dp spacing + 2 × 3dp padding = 142dp wide, 44 + 2 × 3 = 50dp
-    // tall. The status card uses the same height. Keep these in sync with LandscapeNavGroup.
-    val LandscapeNavWidth = 142.dp
     val LandscapeNavHeight = 50.dp
-
-    // Gap between the nav group and the status card, and the margin from the screen's end edge.
+    val LandscapeChromeMargin = 14.dp
     val LandscapeChromeGap = 8.dp
-    val LandscapeChromeEndMargin = 14.dp
-
-    // Below this width (dp) the status card drops the battery percentage and the charging bolt.
-    private const val COMPACT_LANDSCAPE_WIDTH_DP = 700
 
     @Composable
-    fun isCompactLandscape(): Boolean = LocalConfiguration.current.screenWidthDp < COMPACT_LANDSCAPE_WIDTH_DP
+    fun isCompactLandscape(): Boolean = LocalConfiguration.current.screenWidthDp < 700
 
-    // Fixed per mode: the card's content (time, icons, percentage) never changes its width.
     fun landscapeStatusWidth(compact: Boolean): Dp = if (compact) 116.dp else 160.dp
-
-    // Everything the shell pins top-end, plus an 8dp clearance, measured from the screen edge:
-    // nav group + gap + status card + end margin + clearance. Composable because the status card's
-    // width depends on the screen width; every caller already sits in a composable body.
-    val LandscapeNavReserve: Dp
-        @Composable get() = LandscapeNavWidth +
-            LandscapeChromeGap +
-            landscapeStatusWidth(isCompactLandscape()) +
-            LandscapeChromeEndMargin +
-            8.dp
 
     // Portrait: the bottom nav floats over tab content (64dp bar + 12dp bottom margin); anything
     // anchored to the bottom of a tab (FABs, last list rows) must clear it, plus a 12dp gap.
@@ -111,39 +84,26 @@ object ShellChrome {
     val PortraitHeaderHeight = 60.dp
 }
 
-// Landscape header for a main tab: title + screen actions. Navigation is not part of it anymore —
-// MainShell draws it once, so it no longer fades out and back in with every tab switch.
-//  startPadding / containerEndPadding: for callers that already sit inside horizontally padded
-//  containers (Library's list and pager), so the reserve is measured from the screen edge.
+// The persistent shell supplies the titles of its three destinations.
 @Composable
-fun LandscapeScreenHeader(
-    title: String,
-    modifier: Modifier = Modifier,
-    onArtwork: Boolean = false,
-    startPadding: Dp = 20.dp,
-    containerEndPadding: Dp = 0.dp,
-    actions: @Composable RowScope.() -> Unit = {}
-) {
+fun LandscapeScreenHeader(title: String? = null) {
     KeepLandscapeChromeHidden(LocalContext.current as? MainActivity)
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(ShellChrome.LandscapeHeaderHeight)
-            .padding(
-                start = startPadding,
-                end = (ShellChrome.LandscapeNavReserve - containerEndPadding).coerceAtLeast(0.dp)
-            ),
+        modifier = Modifier.fillMaxWidth().height(ShellChrome.LandscapeHeaderHeight)
+            .padding(horizontal = ShellChrome.LandscapeChromeMargin),
+        horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            title,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Medium,
-            color = if (onArtwork) Color.White else MaterialTheme.colorScheme.onBackground,
-            maxLines = 1
-        )
-        Spacer(Modifier.weight(1f))
-        actions()
+        if (title != null) {
+            Text(
+                title,
+                modifier = Modifier.fillMaxWidth(.30f),
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.End,
+                overflow = TextOverflow.Ellipsis,
+                maxLines = 1
+            )
+        }
     }
 }
 

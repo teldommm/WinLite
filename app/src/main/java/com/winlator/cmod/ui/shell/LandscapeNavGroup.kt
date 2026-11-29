@@ -1,6 +1,11 @@
 package com.winlator.cmod.ui.shell
 
 import androidx.compose.ui.res.stringResource
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -11,12 +16,15 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -24,7 +32,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import com.winlator.cmod.ui.ShellChrome
 import com.winlator.cmod.R
 import com.winlator.cmod.ui.theme.SlidingPillHost
 import com.winlator.cmod.ui.theme.SlidingPillState
@@ -35,17 +49,6 @@ import com.winlator.cmod.ui.theme.rememberSlidingPillState
 import com.winlator.cmod.ui.theme.slidingPillTarget
 import com.winlator.cmod.ui.theme.TablerIcons
 import androidx.compose.ui.graphics.vector.ImageVector
-
-// Landscape counterpart of PortraitBottomNavigation: Library / Input Controls / Settings as one
-// floating group pinned top-end (MainShell places it in ShellChrome's header band). It used to be
-// three icons inside every screen's own header, so it faded out and back in with each tab switch
-// and sat at a slightly different spot on each screen; now it's drawn once and stays put.
-//
-// A translucent surface card (like the portrait bar) keeps it legible both on flat backgrounds
-// and over Library's full-bleed artwork. Width: 3 × 44dp + 2 × 2dp spacing + 2 × 3dp padding =
-// 142dp — keep ShellChrome.LandscapeNavReserve in sync.
-//
-// Selection is one sliding pill (SlidingPillHost), same as the portrait bar.
 
 // Corner radius of the pill = WinZShapes.Medium.
 private val NAV_PILL_RADIUS = 14.dp
@@ -103,21 +106,43 @@ private fun NavCell(
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.92f else 1f, tween(100), label = "landscapeNavPress")
 
-    // The pill's target is this outer box: no graphicsLayer on it, so the press-scale of the
-    // inner box can't shift the measured bounds.
-    Box(Modifier.size(44.dp).slidingPillTarget(pill, id)) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .clip(WinZShapes.Medium)
-                .clickable(interactionSource = interaction, indication = null, onClick = onClick),
-            contentAlignment = Alignment.Center
+    val compact = ShellChrome.isCompactLandscape()
+    val iconWidth = if (compact) 34.dp else 38.dp
+    val labelWidth = (
+        LocalConfiguration.current.screenWidthDp.dp / 2 - ShellChrome.landscapeStatusWidth(compact) / 2 -
+            ShellChrome.LandscapeChromeMargin - ShellChrome.LandscapeChromeGap - iconWidth * 3 - 10.dp
+        ).coerceIn(0.dp, 120.dp)
+    Row(
+        modifier = Modifier
+            .height(42.dp)
+            .slidingPillTarget(pill, id)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(WinZShapes.Medium)
+            .semantics { this.selected = selected }
+            .clickable(interactionSource = interaction, indication = null, role = Role.Tab, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.width(iconWidth), contentAlignment = Alignment.Center) {
+            Icon(icon, if (selected && labelWidth > 24.dp) null else description, tint = tint, modifier = Modifier.size(21.dp))
+        }
+        AnimatedVisibility(
+            visible = selected && labelWidth > 24.dp,
+            enter = expandHorizontally(tween(WinZMotion.DurationSelectionTint), expandFrom = Alignment.Start) +
+                fadeIn(tween(WinZMotion.DurationSelectionTint)),
+            exit = shrinkHorizontally(tween(WinZMotion.DurationSelectionTint), shrinkTowards = Alignment.Start) +
+                fadeOut(tween(WinZMotion.DurationSelectionTint))
         ) {
-            Icon(icon, description, tint = tint, modifier = Modifier.size(23.dp))
+            Text(
+                text = description,
+                modifier = Modifier.widthIn(max = labelWidth).padding(end = 8.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelLarge,
+                color = tint
+            )
         }
     }
 }

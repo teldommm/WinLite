@@ -27,6 +27,11 @@
     <string name="ui_search_games">Search games</string>
     <string name="ui_clear_search">Clear search</string>
     <string name="ui_clear">Clear</string>
+    <string name="ui_my_games">My games</string>
+    <plurals name="ui_library_game_count">
+        <item quantity="one">%d game</item>
+        <item quantity="other">%d games</item>
+    </plurals>
     <string name="ui_filter_all">All</string>
     <string name="ui_filter_favorites">Favorites</string>
     <string name="ui_filter_recent">Recent</string>

@@ -1,10 +1,13 @@
 package com.winlator.cmod.ui.library
 
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.offset
-import com.winlator.cmod.ui.theme.OnArtwork
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -13,6 +16,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -28,7 +35,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -51,9 +58,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.luminance
@@ -64,17 +69,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
-import com.winlator.cmod.ui.LandscapeScreenHeader
+import com.winlator.cmod.ui.KeepLandscapeChromeHidden
 import com.winlator.cmod.ui.ShellChrome
 import com.winlator.cmod.MainActivity
 import com.winlator.cmod.R
-import com.winlator.cmod.ui.PortraitMainHeader
 import com.winlator.cmod.ui.theme.controlAccentColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 import androidx.compose.ui.graphics.asImageBitmap as composeAsImageBitmap
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -117,10 +119,9 @@ internal fun LibraryRoot(
 ) {
     var filterName by rememberSaveable { mutableStateOf(LibraryFilter.All.name) }
     val filter = LibraryFilter.valueOf(filterName)
-    // Hoisted here, above the layout branches below: the pager layout and the grid/empty layout
-    // each have their own chips, and a filter with no games switches between them. The same pill
-    // state in both lets the pill glide across that switch instead of appearing at the new chip.
     val chipPill = rememberSlidingPillState()
+    val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
     val visible = remember(items, filter, query) {
         val source = when (filter) {
             LibraryFilter.All -> items
@@ -130,64 +131,18 @@ internal fun LibraryRoot(
         if (query.isBlank()) source else source.filter { it.name.contains(query, true) }
     }
     val configuration = LocalConfiguration.current
-    val landscape = configuration.screenWidthDp > configuration.screenHeightDp
+    val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val activity = LocalContext.current as? MainActivity
-
-    if (landscape && visible.isNotEmpty() && !grid) {
-        var menu by remember { mutableStateOf<LibraryItem?>(null) }
-        LandscapePagerCore(
-            items = visible,
-            selectedShortcutPath = selectedShortcutPath,
-            callbacks = cb,
-            header = {
-                LibraryLandscapeTop(
-                    activity = activity,
-                    grid = grid,
-                    onArtwork = true,
-                    query = query,
-                    filter = filter,
-                    pill = chipPill,
-                    onFilter = { filterName = it.name },
-                    cb = cb
-                )
-            },
-            footerActions = { item ->
-                IconButton(onClick = { menu = item }) { Icon(TablerIcons.DotsVertical, stringResource(R.string.ui_more_options), tint = Color.White) }
-            }
-        )
-        menu?.let { LibraryItemMenuCompat(it, cb) { menu = null } }
-        return
-    }
+    val selection = visible.firstOrNull { it.shortcutPath == selectedShortcutPath.value } ?: visible.firstOrNull()
+    val bottomPadding = if (landscape) 14.dp else ShellChrome.PortraitNavClearance
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = 14.dp)) {
         if (landscape) {
-            // Same top section, at the same screen position, as the artwork pager — the grid/list
-            // toggle switches between the two layouts, and the title and filter chips used to
-            // jump (different side padding, chips 12dp lower and differently spaced).
-            Box(Modifier.padding(horizontal = LANDSCAPE_TOP_EXTRA_PADDING)) {
-                LibraryLandscapeTop(
-                    activity = activity,
-                    grid = grid,
-                    onArtwork = false,
-                    query = query,
-                    filter = filter,
-                    pill = chipPill,
-                    onFilter = { filterName = it.name },
-                    cb = cb
-                )
-            }
-            Spacer(Modifier.height(12.dp))
+            LibraryLandscapeHeader(activity, grid, query, cb)
         } else {
-            LibraryPortraitHeader(
-                activity = activity,
-                grid = grid,
-                query = query,
-                onGridViewChanged = cb::onGridViewChanged,
-                onSearchQueryChanged = cb::onSearchQueryChanged,
-                onOpenFileManager = cb::onOpenFileManager
-            )
-            LibraryFilterChips(filter, chipPill, { filterName = it.name }, Modifier.padding(vertical = 12.dp))
+            LibraryPortraitHeader(activity, grid, query, cb)
         }
+        LibraryFilterChips(filter, chipPill, { filterName = it.name }, Modifier.padding(vertical = 8.dp))
         if (visible.isEmpty()) {
             if (query.isNotBlank() || (filter != LibraryFilter.All && items.isNotEmpty())) {
                 FadeInOnShow {
@@ -201,7 +156,7 @@ internal fun LibraryRoot(
             } else {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Surface(
-                        onClick = { activity?.navigateToMainDestination(R.id.main_menu_file_manager) },
+                        onClick = cb::onOpenFileManager,
                         modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(),
                         shape = WinZShapes.ExtraLarge,
                         color = MaterialTheme.colorScheme.surface,
@@ -226,17 +181,73 @@ internal fun LibraryRoot(
                 }
             }
         } else {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(if (grid) 172.dp else 360.dp),
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 112.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+            Row(
+                Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                items(visible, key = { it.id }) { item ->
-                    // Filter / search changes: cards fade in and slide to their new cells.
-                    Box(Modifier.animateItem()) {
-                        if (grid) CoverArtworkCard(item, cb) else CompactArtworkCard(item, cb)
+                Text(stringResource(R.string.ui_my_games), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    pluralStringResource(R.plurals.ui_library_game_count, visible.size, visible.size),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (grid && (landscape || visible.size > 1)) {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(if (landscape) 204.dp else 138.dp),
+                    state = gridState,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(bottom = bottomPadding),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(visible, key = { it.id }) { item ->
+                        BannerArtworkCard(item, cb, Modifier.animateItem())
+                    }
+                }
+            } else if (grid && selection != null) {
+                Column(
+                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = bottomPadding)
+                ) {
+                    LibraryPreviewCard(selection, cb)
+                }
+            } else {
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.weight(if (landscape) .38f else 1f),
+                        contentPadding = PaddingValues(bottom = bottomPadding),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(visible, key = { it.id }) { item ->
+                            CompactArtworkCard(
+                                item = item,
+                                cb = cb,
+                                modifier = Modifier.animateItem(),
+                                showPlay = !landscape,
+                                selected = landscape && item.id == selection?.id,
+                                onClick = {
+                                    if (landscape) cb.onPreviewSelected(item.shortcutPath)
+                                    else cb.onOpen(item.shortcutPath)
+                                }
+                            )
+                        }
+                    }
+                    if (landscape && selection != null) {
+                        BoxWithConstraints(Modifier.weight(.62f).padding(bottom = bottomPadding)) {
+                            val bannerHeight = minOf(maxWidth / 2.1f, maxOf(76.dp, maxHeight - 104.dp))
+                            AnimatedContent(
+                                targetState = selection,
+                                contentKey = { it.id },
+                                transitionSpec = { fadeIn(tween(170)) togetherWith fadeOut(tween(90)) },
+                                label = "libraryPreview"
+                            ) { item ->
+                                Column(Modifier.verticalScroll(rememberScrollState())) {
+                                    LibraryPreviewCard(item, cb, bannerHeight)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -244,164 +255,102 @@ internal fun LibraryRoot(
     }
 }
 
-// Landscape top section shared by the artwork pager and the grid/list layout: header band +
-// filter chips, identical in both so switching layouts leaves them exactly where they were.
-// Both containers put it 26dp from the screen edges (pager: its own 26dp padding; grid: 14dp
-// column padding + LANDSCAPE_TOP_EXTRA_PADDING).
-private val LANDSCAPE_TOP_EXTRA_PADDING = 12.dp
-private val LANDSCAPE_TOP_EDGE = 26.dp
 private val LIBRARY_CHIP_SPACING = 8.dp
 
 @Composable
-private fun LibraryLandscapeTop(
-    activity: MainActivity?,
-    grid: Boolean,
-    onArtwork: Boolean,
-    query: String,
-    filter: LibraryFilter,
-    pill: SlidingPillState,
-    onFilter: (LibraryFilter) -> Unit,
-    cb: LibraryCallbacks
-) {
-    Column {
-        LibraryLandscapeHeader(
-            activity = activity,
-            grid = grid,
-            onArtwork = onArtwork,
-            containerEndPadding = LANDSCAPE_TOP_EDGE,
-            query = query,
-            onGridViewChanged = cb::onGridViewChanged,
-            onSearchQueryChanged = cb::onSearchQueryChanged
+private fun LibraryLandscapeHeader(activity: MainActivity?, grid: Boolean, query: String, cb: LibraryCallbacks) {
+    KeepLandscapeChromeHidden(activity)
+    val compact = ShellChrome.isCompactLandscape()
+    val centerReserve = ShellChrome.landscapeStatusWidth(compact) / 2 + ShellChrome.LandscapeChromeGap
+    BoxWithConstraints(Modifier.fillMaxWidth().height(ShellChrome.LandscapeHeaderHeight)) {
+        val actionsWidth = maxOf(0.dp, maxWidth / 2 - centerReserve)
+        LibraryHeaderActions(
+            activity, grid, query, cb,
+            modifier = Modifier.align(Alignment.CenterEnd).width(actionsWidth).height(ShellChrome.LandscapeHeaderHeight),
+            actionSize = minOf(44.dp, actionsWidth / 5)
         )
-        Spacer(Modifier.height(7.dp))
-        LibraryFilterChips(filter, pill, onFilter)
     }
 }
 
 @Composable
-internal fun LibraryLandscapeHeader(
+private fun LibraryPortraitHeader(activity: MainActivity?, grid: Boolean, query: String, cb: LibraryCallbacks) {
+    LibraryHeaderActions(
+        activity, grid, query, cb,
+        modifier = Modifier.fillMaxWidth().height(ShellChrome.PortraitHeaderHeight),
+        actionSize = if (LocalConfiguration.current.screenWidthDp < 380) 34.dp else 40.dp,
+        showTitle = true
+    )
+}
+
+@Composable
+private fun LibraryHeaderActions(
     activity: MainActivity?,
     grid: Boolean,
-    onArtwork: Boolean,
     query: String,
-    onGridViewChanged: (Boolean) -> Unit,
-    onSearchQueryChanged: (String) -> Unit,
-    // Horizontal padding of the container this header sits in (list/empty state: 14dp, pager:
-    // 26dp), so the space kept free for MainShell's nav group is measured from the screen edge.
-    containerEndPadding: Dp = 14.dp
+    cb: LibraryCallbacks,
+    modifier: Modifier,
+    actionSize: Dp,
+    showTitle: Boolean = false
 ) {
     var searchActive by LocalLibrarySearchActive.current
-
-    // Title row <-> search row: a quick cross-fade instead of an instant swap.
     AnimatedContent(
         targetState = searchActive,
+        modifier = modifier,
+        contentAlignment = Alignment.CenterEnd,
         transitionSpec = { fadeIn(tween(170)) togetherWith fadeOut(tween(90)) },
         label = "libraryHeader"
     ) { searching ->
-    if (searching) {
         Row(
-            Modifier
-                .fillMaxWidth()
-                .height(ShellChrome.LandscapeHeaderHeight)
-                .padding(end = (ShellChrome.LandscapeNavReserve - containerEndPadding).coerceAtLeast(0.dp)),
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            LibraryTopIcon(TablerIcons.ArrowLeft, stringResource(R.string.ui_close_search), false) {
-                searchActive = false
-                onSearchQueryChanged("")
-            }
-            LibrarySearchField(query, onSearchQueryChanged, Modifier.weight(1f).padding(start = 4.dp))
-        }
-    } else {
-        // Home / Input Controls / Settings are MainShell's floating nav group now.
-        LandscapeScreenHeader(
-            title = stringResource(R.string.ui_library),
-            onArtwork = onArtwork,
-            startPadding = 0.dp,
-            containerEndPadding = containerEndPadding
-        ) {
-            LibraryTopIcon(TablerIcons.Search, stringResource(R.string.ui_search), false) { searchActive = true }
-            LibraryTopIcon(if (grid) TablerIcons.LayoutList else TablerIcons.LayoutGrid, if (grid) stringResource(R.string.ui_list_view) else stringResource(R.string.ui_grid_view), false) {
-                onGridViewChanged(!grid)
-            }
-            LibrarySteamButton()
-            LibraryTopIcon(TablerIcons.Plus, stringResource(R.string.ui_add_games), false) { activity?.navigateToMainDestination(R.id.main_menu_file_manager) }
-            LibraryOrientationMenu(activity)
-        }
-    }
-    }
-}
-
-// Portrait counterpart to LibraryLandscapeHeader: replaces the old native Toolbar options-menu
-// (grid/list toggle, collapsible SearchView, "Open File Manager", and the orientation "More"
-// submenu) now that ShortcutsFragment no longer implements onCreateOptionsMenu. Home/Input
-// Controls/Settings icons aren't needed here (unlike the landscape header) because portrait
-// keeps the app's BottomNavigation visible for those destinations.
-@Composable
-internal fun LibraryPortraitHeader(
-    activity: MainActivity?,
-    grid: Boolean,
-    query: String,
-    onGridViewChanged: (Boolean) -> Unit,
-    onSearchQueryChanged: (String) -> Unit,
-    onOpenFileManager: () -> Unit
-) {
-    var searchActive by LocalLibrarySearchActive.current
-
-    // Both states share one fixed-height band. The search row used to be a 56dp OutlinedTextField
-    // plus 14dp vertical padding — taller than the title row — so opening search pushed the
-    // filter chips and the games below it down.
-    AnimatedContent(
-        targetState = searchActive,
-        transitionSpec = { fadeIn(tween(170)) togetherWith fadeOut(tween(90)) },
-        label = "libraryHeaderPortrait"
-    ) { searching ->
-    if (searching) {
-        Row(
-            Modifier.fillMaxWidth().height(ShellChrome.PortraitHeaderHeight),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            LibraryTopIcon(TablerIcons.ArrowLeft, stringResource(R.string.ui_close_search), false) {
-                searchActive = false
-                onSearchQueryChanged("")
-            }
-            LibrarySearchField(query, onSearchQueryChanged, Modifier.weight(1f).padding(start = 4.dp))
-        }
-    } else {
-        Box(Modifier.fillMaxWidth().height(ShellChrome.PortraitHeaderHeight), contentAlignment = Alignment.CenterStart) {
-            PortraitMainHeader(stringResource(R.string.ui_library))
-            Row(
-                modifier = Modifier.align(Alignment.CenterEnd),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                LibraryTopIcon(TablerIcons.Search, stringResource(R.string.ui_search), false) { searchActive = true }
-                LibraryTopIcon(if (grid) TablerIcons.LayoutList else TablerIcons.LayoutGrid, if (grid) stringResource(R.string.ui_list_view) else stringResource(R.string.ui_grid_view), false) {
-                    onGridViewChanged(!grid)
+            if (searching) {
+                LibraryTopIcon(TablerIcons.ArrowLeft, stringResource(R.string.ui_close_search), actionSize) {
+                    searchActive = false
+                    cb.onSearchQueryChanged("")
                 }
-                LibrarySteamButton()
-                LibraryTopIcon(TablerIcons.Plus, stringResource(R.string.ui_add_games), false) { onOpenFileManager() }
-                LibraryOrientationMenu(activity)
+                LibrarySearchField(query, cb::onSearchQueryChanged, Modifier.weight(1f).padding(start = 4.dp))
+            } else {
+                if (showTitle) {
+                    Text(
+                        stringResource(R.string.ui_library),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                LibraryTopIcon(TablerIcons.Search, stringResource(R.string.ui_search), actionSize) { searchActive = true }
+                LibraryTopIcon(
+                    if (grid) TablerIcons.LayoutList else TablerIcons.LayoutGrid,
+                    stringResource(if (grid) R.string.ui_list_view else R.string.ui_grid_view),
+                    actionSize
+                ) { cb.onGridViewChanged(!grid) }
+                LibrarySteamButton(actionSize)
+                LibraryTopIcon(TablerIcons.Plus, stringResource(R.string.ui_add_games), actionSize, cb::onOpenFileManager)
+                LibraryOrientationMenu(activity, actionSize)
             }
         }
-    }
     }
 }
 
 // Opens the Steam store/manager (SteamActivity); hidden while Steam is switched off in Steam settings.
 @Composable
-private fun LibrarySteamButton() {
+private fun LibrarySteamButton(actionSize: Dp) {
     val context = androidx.compose.ui.platform.LocalContext.current
     if (!com.winlator.cmod.steam.SteamSettings.enabled(context)) return
-    LibraryTopIcon(TablerIcons.BrandSteam, "Steam", false) {
+    LibraryTopIcon(TablerIcons.BrandSteam, "Steam", actionSize) {
         context.startActivity(android.content.Intent(context, com.winlator.cmod.steam.SteamActivity::class.java))
     }
 }
 
 @Composable
-private fun LibraryOrientationMenu(activity: MainActivity?) {
+private fun LibraryOrientationMenu(activity: MainActivity?, actionSize: Dp) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        LibraryTopIcon(TablerIcons.DotsVertical, stringResource(R.string.ui_more_options), false) { expanded = true }
+        LibraryTopIcon(TablerIcons.DotsVertical, stringResource(R.string.ui_more_options), actionSize) { expanded = true }
         LibraryOrientationDropdown(activity, expanded) { expanded = false }
     }
 }
@@ -455,17 +404,13 @@ private fun OrientationToggleMenuItem(label: String, checked: Boolean, onClick: 
 
 @Composable
 // description: read by TalkBack (these buttons have no visible label).
-private fun LibraryTopIcon(icon: ImageVector, description: String, selected: Boolean, click: () -> Unit) {
-    val background = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .12f) else Color.Transparent
-    val content = if (selected) MaterialTheme.colorScheme.primary
-        else MaterialTheme.colorScheme.onBackground.copy(alpha = .68f)
-    Surface(
-        onClick = click,
-        modifier = Modifier.padding(horizontal = 3.dp),
-        shape = WinZShapes.Medium,
-        color = background,
-        contentColor = content
-    ) { Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Icon(icon, description, modifier = Modifier.size(23.dp)) } }
+private fun LibraryTopIcon(icon: ImageVector, description: String, size: Dp, click: () -> Unit) {
+    Box(
+        Modifier.size(width = size, height = 44.dp).clip(WinZShapes.Medium).clickable(onClick = click),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, description, tint = MaterialTheme.colorScheme.onBackground.copy(alpha = .68f), modifier = Modifier.size(23.dp))
+    }
 }
 
 // Fill of small controls that sit over the content: the selected All / Favorites / Recent chip and
@@ -544,59 +489,57 @@ private fun LibraryFilterChip(pill: SlidingPillState, key: LibraryFilter, label:
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun CompactArtworkCard(item: LibraryItem, cb: LibraryCallbacks) {
+private fun CompactArtworkCard(
+    item: LibraryItem,
+    cb: LibraryCallbacks,
+    modifier: Modifier,
+    showPlay: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
     RequestArtworkCompat(item, cb)
+    val colors = MaterialTheme.colorScheme
+    val fill by animateColorAsState(
+        if (selected) colors.surfaceVariant else colors.surface,
+        tween(WinZMotion.DurationSelectionTint),
+        label = "libraryRowFill"
+    )
+    val outline by animateColorAsState(
+        if (selected) colors.primary.copy(alpha = .55f) else hairlineColor(),
+        tween(WinZMotion.DurationSelectionTint),
+        label = "libraryRowOutline"
+    )
     Surface(
-        modifier = Modifier.fillMaxWidth().height(92.dp).combinedClickable(
-            onClick = { cb.onOpen(item.shortcutPath) },
+        modifier = modifier.fillMaxWidth().semantics { this.selected = selected }.combinedClickable(
+            onClick = onClick,
             onLongClick = { cb.onAction(item.shortcutPath, LibraryComposeHost.ACTION_SETTINGS) }
         ),
         shape = WinZShapes.Medium,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, hairlineColor())
+        color = fill,
+        border = BorderStroke(1.dp, outline)
     ) {
-        Box {
-            // Backdrop only from real artwork (or the placeholder cover); an icon stretched over
-            // the whole row is just noise.
-            val backdrop = item.bannerPath ?: item.coverPath ?: item.generatedCoverPath
-            if (backdrop != null) {
-                ArtworkCompat(backdrop, null, Modifier.fillMaxSize().alpha(.52f))
-            }
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.surface.copy(.38f),
-                            MaterialTheme.colorScheme.surface.copy(.82f),
-                            MaterialTheme.colorScheme.surface.copy(.96f)
-                        )
-                    )
-                )
+        Row(
+            Modifier.fillMaxWidth().padding(start = 8.dp, top = 3.dp, bottom = 3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ArtworkCompat(
+                item.iconPath ?: item.coverPath ?: item.generatedCoverPath,
+                item.fallbackIcon,
+                Modifier.size(36.dp).clip(WinZShapes.Small)
             )
-            Row(Modifier.fillMaxSize().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                ArtworkCompat(
-                    item.coverPath ?: item.bannerPath ?: item.iconPath,
-                    item.fallbackIcon,
-                    Modifier.size(68.dp).clip(WinZShapes.Small)
-                )
-                Spacer(Modifier.width(13.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(item.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(item.containerName, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                }
-                PlayCompat(item, cb, false)
-                MenuButtonCompat(item, cb, false)
-            }
+            Spacer(Modifier.width(9.dp))
+            LibraryGameLabels(item, Modifier.weight(1f))
+            if (showPlay) PlayCompat(item, cb)
+            MenuButtonCompat(item, cb)
         }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun CoverArtworkCard(item: LibraryItem, cb: LibraryCallbacks) {
-    RequestArtworkCompat(item, cb)
+private fun BannerArtworkCard(item: LibraryItem, cb: LibraryCallbacks, modifier: Modifier = Modifier) {
     Surface(
-        modifier = Modifier.fillMaxWidth().combinedClickable(
+        modifier = modifier.fillMaxWidth().combinedClickable(
             onClick = { cb.onOpen(item.shortcutPath) },
             onLongClick = { cb.onAction(item.shortcutPath, LibraryComposeHost.ACTION_SETTINGS) }
         ),
@@ -604,19 +547,93 @@ internal fun CoverArtworkCard(item: LibraryItem, cb: LibraryCallbacks) {
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, hairlineColor())
     ) {
-        Box(Modifier.aspectRatio(.72f)) {
-            // No downloaded cover: the placeholder built from the icon (works offline); with no
-            // usable icon either, the plain icon tile. Never a stretched icon/banner.
-            val cover = item.coverPath ?: item.generatedCoverPath
-            if (cover != null) ArtworkCompat(cover, null, Modifier.fillMaxSize())
-            else IconTile(item.iconPath, item.fallbackIcon, Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent, Color.Black.copy(.92f)))))
-            Column(Modifier.align(Alignment.BottomStart).padding(start = 14.dp, end = 50.dp, bottom = 13.dp)) {
-                Text(item.name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(item.containerName, color = OnArtwork.TextSecondary, style = MaterialTheme.typography.bodySmall)
+        Column(Modifier.padding(5.dp)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(2.5f).clip(WinZShapes.Medium)) {
+                LibraryBanner(item, cb, Modifier.fillMaxSize(), animated = false)
+                Box(Modifier.align(Alignment.TopEnd)) { MenuButtonCompat(item, cb, onArtwork = true) }
             }
-            Box(Modifier.align(Alignment.TopEnd)) { MenuButtonCompat(item, cb, true) }
-            Box(Modifier.align(Alignment.BottomEnd).padding(9.dp)) { PlayCompat(item, cb, true) }
+            Row(Modifier.fillMaxWidth().padding(start = 5.dp, top = 3.dp, end = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                LibraryGameLabels(item, Modifier.weight(1f))
+                PlayCompat(item, cb)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryPreviewCard(item: LibraryItem, cb: LibraryCallbacks, bannerHeight: Dp? = null) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = WinZShapes.Large,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, hairlineColor())
+    ) {
+        Column(Modifier.padding(6.dp)) {
+            LibraryBanner(
+                item, cb,
+                Modifier.fillMaxWidth().then(
+                    if (bannerHeight == null) Modifier.aspectRatio(2.1f) else Modifier.height(bannerHeight)
+                ).clip(WinZShapes.Medium)
+            )
+            Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                LibraryGameLabels(item, Modifier.weight(1f), large = true)
+                MenuButtonCompat(item, cb)
+            }
+            Row(
+                Modifier.padding(start = 6.dp, end = 6.dp, bottom = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PlayCompat(item, cb, showLabel = true)
+                Surface(
+                    onClick = { cb.onOpen(item.shortcutPath) },
+                    shape = WinZShapes.Small,
+                    color = Color.Transparent,
+                    border = BorderStroke(1.dp, hairlineColor())
+                ) {
+                    Text(
+                        stringResource(R.string.ui_view_details),
+                        Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryGameLabels(item: LibraryItem, modifier: Modifier, large: Boolean = false) {
+    Column(modifier = modifier) {
+        Text(
+            item.name,
+            style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            item.containerName,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun LibraryBanner(item: LibraryItem, cb: LibraryCallbacks, modifier: Modifier, animated: Boolean = true) {
+    RequestArtworkCompat(item, cb)
+    Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant)) {
+        if (item.bannerPath != null || item.coverPath != null) {
+            ArtBackdrop(item.bannerPath, item.coverPath, item.coverIsUser, Modifier.fillMaxSize(), animated)
+        } else if (item.generatedCoverPath != null) {
+            ArtBackdrop(null, item.generatedCoverPath, false, Modifier.fillMaxSize(), animated)
+            ArtworkCompat(item.iconPath, item.fallbackIcon, Modifier.align(Alignment.Center).size(34.dp).clip(WinZShapes.Small))
+        } else {
+            IconTile(item.iconPath, item.fallbackIcon, Modifier.fillMaxSize(), iconSize = 34.dp)
         }
     }
 }
@@ -641,30 +658,43 @@ private fun ArtworkCompat(path: String?, fallback: Bitmap?, modifier: Modifier) 
     else Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant))
 }
 
+private val LibraryPlayBlue = Color(0xFF2464CC)
+
 @Composable
-private fun PlayCompat(item: LibraryItem, cb: LibraryCallbacks, overlay: Boolean) {
+private fun PlayCompat(item: LibraryItem, cb: LibraryCallbacks, showLabel: Boolean = false) {
+    val label = stringResource(R.string.ui_play)
     Surface(
         onClick = { cb.onRun(item.shortcutPath) },
-        modifier = Modifier.size(42.dp),
-        shape = CircleShape,
-        color = controlAccentColor(),
+        shape = WinZShapes.Small,
+        color = LibraryPlayBlue,
         contentColor = Color.White
-    ) { Box(contentAlignment = Alignment.Center) { Icon(TablerIcons.PlayerPlay, stringResource(R.string.ui_play)) } }
+    ) {
+        Row(
+            modifier = if (showLabel) Modifier.height(36.dp).padding(horizontal = 12.dp) else Modifier.size(34.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(TablerIcons.PlayerPlayFilled, if (showLabel) null else label, modifier = Modifier.size(18.dp))
+            if (showLabel) Text(label, style = MaterialTheme.typography.labelLarge)
+        }
+    }
 }
 
 @Composable
-private fun MenuButtonCompat(item: LibraryItem, cb: LibraryCallbacks, light: Boolean) {
+private fun MenuButtonCompat(item: LibraryItem, cb: LibraryCallbacks, onArtwork: Boolean = false) {
     var open by remember { mutableStateOf(false) }
-    // `light` = true means this sits over cover artwork (CoverArtworkCard's top-right corner),
-    // which isn't guaranteed to have the bottom-gradient scrim under it. White stays white on
-    // Black/Amoled (dark artwork scrim), but flips to a dark tint on White so it doesn't
-    // disappear against the light surfaceVariant fallback or a bright cover.
-    val whiteTheme = MaterialTheme.colorScheme.background.luminance() > .65f
-    val tint = if (!light) MaterialTheme.colorScheme.onSurfaceVariant
-        else if (whiteTheme) MaterialTheme.colorScheme.onSurface
-        else Color.White
-    IconButton(onClick = { open = true }) {
-        Icon(TablerIcons.DotsVertical, stringResource(R.string.ui_more_options), tint = tint)
+    IconButton(onClick = { open = true }, modifier = Modifier.size(40.dp)) {
+        Box(
+            Modifier.size(29.dp).clip(WinZShapes.Small)
+                .background(if (onArtwork) Color.Black.copy(alpha = .55f) else Color.Transparent),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                TablerIcons.DotsVertical, stringResource(R.string.ui_more_options),
+                tint = if (onArtwork) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(19.dp)
+            )
+        }
     }
     if (open) LibraryItemMenuCompat(item, cb) { open = false }
 }

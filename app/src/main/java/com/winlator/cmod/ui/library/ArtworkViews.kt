@@ -97,27 +97,15 @@ private fun loadBackdrop(bannerPath: String?, coverPath: String?, coverIsUser: B
     return null
 }
 
-// Decodes (and caches) what ArtBackdrop would show for these pictures, so moving to that game
-// finds its backdrop ready. Off the main thread.
-internal fun warmBackdrop(bannerPath: String?, coverPath: String?, coverIsUser: Boolean) {
-    loadBackdrop(bannerPath, coverPath, coverIsUser)
-}
-
-// Full-bleed background, by where the picture came from:
-//  - a banner (downloaded, or the user's own background): sharp, slowly breathing;
-//  - the user's own cover: shown as picked. A wide one is the background itself (sharp); a portrait
-//    one is not blown up into a strip, the backdrop falls back to the soft wash (the sharp cover is
-//    shown by the card / detail page in front of it);
-//  - a downloaded portrait cover or the offline placeholder: the soft colour wash made from it
-//    (see SoftArt), drifting a little more.
-// Draws nothing when the game has no artwork at all.
-//
-// When the pictures change (the pager moved to another game, a banner finished downloading) the
-// current backdrop stays up until the new one is decoded, then it is replaced. It used to be
-// dropped at once, so every swipe to a game whose backdrop wasn't cached yet showed a frame of
-// bare background before the new picture.
+// Keep the current artwork visible until its replacement has been decoded.
 @Composable
-internal fun ArtBackdrop(bannerPath: String?, coverPath: String?, coverIsUser: Boolean, modifier: Modifier = Modifier) {
+internal fun ArtBackdrop(
+    bannerPath: String?,
+    coverPath: String?,
+    coverIsUser: Boolean,
+    modifier: Modifier,
+    animated: Boolean
+) {
     var art by remember { mutableStateOf(peekBackdrop(bannerPath, coverPath, coverIsUser)) }
     LaunchedEffect(bannerPath, coverPath, coverIsUser) {
         peekBackdrop(bannerPath, coverPath, coverIsUser)?.let { art = it; return@LaunchedEffect }
@@ -131,8 +119,13 @@ internal fun ArtBackdrop(bannerPath: String?, coverPath: String?, coverIsUser: B
             Image(
                 image,
                 null,
-                if (shown.sharp) Modifier.fillMaxSize().kenBurns()
-                else Modifier.fillMaxSize().kenBurns(amplitude = 0.12f, periodMs = 26_000, pan = 0.9f),
+                Modifier.fillMaxSize().then(
+                    when {
+                        !animated -> Modifier
+                        shown.sharp -> Modifier.kenBurns()
+                        else -> Modifier.kenBurns(amplitude = 0.12f, periodMs = 26_000, pan = 0.9f)
+                    }
+                ),
                 contentScale = ContentScale.Crop
             )
         }

@@ -107,7 +107,7 @@ internal fun InputControlsScreen(model: InputControlsModel, callbacks: InputCont
     val activity = LocalContext.current as? MainActivity
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (landscape) {
-            LandscapeScreenHeader(uiStr(R.string.ui_input_controls))
+            LandscapeScreenHeader()
         } else {
             PortraitMainHeader(uiStr(R.string.ui_input_controls))
         }

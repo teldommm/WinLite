@@ -129,6 +129,11 @@ public class LibraryScreenController {
                     }
 
                     @Override
+                    public void onPreviewSelected(@NonNull String shortcutPath) {
+                        if (libraryController != null) libraryController.setSelectedShortcutPath(shortcutPath);
+                    }
+
+                    @Override
                     public void onGridViewChanged(boolean gridView) {
                         setGridView(gridView);
                     }

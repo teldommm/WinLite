@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_library">Библиотека</string>
+    <string name="ui_input_controls">Управление</string>
+    <string name="settings">Настройки</string>
+    <string name="ui_more_options">Другие действия</string>
+    <string name="ui_add_games">Добавить игры</string>
+    <string name="ui_close_search">Закрыть поиск</string>
+    <string name="ui_search">Поиск</string>
+    <string name="ui_search_games">Поиск игр</string>
+    <string name="ui_clear_search">Очистить поиск</string>
+    <string name="ui_list_view">Список</string>
+    <string name="ui_grid_view">Сетка</string>
+    <string name="ui_no_games_match_search">Игры не найдены</string>
+    <string name="ui_no_games_in_section">В этом разделе нет игр</string>
+    <string name="ui_play">Играть</string>
+    <string name="ui_filter_all">Все</string>
+    <string name="ui_filter_favorites">Избранное</string>
+    <string name="ui_filter_recent">Недавние</string>
+    <string name="ui_view_details">Подробнее</string>
+    <string name="ui_my_games">Мои игры</string>
+    <plurals name="ui_library_game_count">
+        <item quantity="one">%d игра</item>
+        <item quantity="few">%d игры</item>
+        <item quantity="many">%d игр</item>
+        <item quantity="other">%d игры</item>
+    </plurals>
+</resources>
