@@ -18,9 +18,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -51,7 +52,9 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -60,10 +63,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -101,6 +109,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import com.winlator.cmod.ui.theme.SlidingPillHost
@@ -217,20 +226,34 @@ internal fun LibraryRoot(
                     LibraryPreviewCard(selection, cb, bannerHeight = 155.dp)
                 }
             } else {
+                val selectionPosition = if (landscape && selection != null) {
+                    val selectedIndex = remember(visible, selection.id) {
+                        visible.indexOfFirst { it.id == selection.id }
+                    }
+                    key(filter, query) {
+                        animateFloatAsState(
+                            targetValue = selectedIndex.toFloat(),
+                            animationSpec = WinZMotion.selection(),
+                            label = "librarySelectionPosition"
+                        )
+                    }
+                } else null
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.weight(if (landscape) .38f else 1f),
                         contentPadding = PaddingValues(bottom = bottomPadding),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(LibraryRowSpacing)
                     ) {
-                        items(visible, key = { it.id }) { item ->
+                        itemsIndexed(visible, key = { _, item -> item.id }) { index, item ->
                             CompactArtworkCard(
                                 item = item,
                                 cb = cb,
                                 modifier = Modifier.animateItem(),
                                 showPlay = !landscape,
                                 selected = landscape && item.id == selection?.id,
+                                index = index,
+                                selectionPosition = selectionPosition,
                                 onClick = {
                                     if (landscape) cb.onPreviewSelected(item.shortcutPath)
                                     else cb.onOpen(item.shortcutPath)
@@ -514,6 +537,9 @@ private fun LibraryFilterChip(pill: SlidingPillState, key: LibraryFilter, label:
     }
 }
 
+private val LibraryRowHeight = 92.dp
+private val LibraryRowSpacing = 6.dp
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CompactArtworkCard(
@@ -522,20 +548,19 @@ private fun CompactArtworkCard(
     modifier: Modifier,
     showPlay: Boolean,
     selected: Boolean,
+    index: Int,
+    selectionPosition: State<Float>?,
     onClick: () -> Unit
 ) {
     RequestArtworkCompat(item, cb)
     val colors = MaterialTheme.colorScheme
-    val fill by animateColorAsState(
-        if (selected) colors.surfaceVariant else colors.surface,
-        tween(WinZMotion.DurationSelectionTint),
-        label = "libraryRowFill"
-    )
-    val outline by animateColorAsState(
-        if (selected) colors.primary.copy(alpha = .55f) else hairlineColor(),
-        tween(WinZMotion.DurationSelectionTint),
-        label = "libraryRowOutline"
-    )
+    val outline = hairlineColor()
+    val selectionDecoration = if (selectionPosition != null) {
+        Modifier.libraryRowSelection(
+            index, selectionPosition, colors.surfaceVariant,
+            outline, colors.primary.copy(alpha = .55f)
+        )
+    } else Modifier
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -546,12 +571,14 @@ private fun CompactArtworkCard(
                 onLongClick = { cb.onAction(item.shortcutPath, LibraryComposeHost.ACTION_SETTINGS) }
             ),
         shape = WinZShapes.Medium,
-        color = fill,
+        color = colors.surface,
         contentColor = colors.onSurface,
-        border = BorderStroke(1.dp, outline)
+        border = if (selectionPosition == null) BorderStroke(1.dp, outline) else null
     ) {
         Row(
-            Modifier.fillMaxWidth().height(92.dp).padding(start = 10.dp, end = 2.dp),
+            Modifier.fillMaxWidth().height(LibraryRowHeight)
+                .then(selectionDecoration)
+                .padding(start = 10.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             ArtworkCompat(
@@ -564,6 +591,29 @@ private fun CompactArtworkCard(
             if (showPlay) PlayCompat(item, cb)
             MenuButtonCompat(item, cb)
         }
+    }
+}
+
+// Paint the moving highlight in row coordinates so it follows scroll and only visible rows draw.
+private fun Modifier.libraryRowSelection(
+    index: Int,
+    position: State<Float>,
+    fill: Color,
+    outline: Color,
+    selectedOutline: Color
+): Modifier = drawBehind {
+    val radius = WinZShapes.Medium.topStart.toPx(size, this)
+    val stroke = 1.dp.toPx()
+    val inset = Offset(stroke / 2f, stroke / 2f)
+    val borderSize = Size(size.width - stroke, size.height - stroke)
+    val borderRadius = CornerRadius((radius - stroke / 2f).coerceAtLeast(0f))
+    drawRoundRect(outline, inset, borderSize, borderRadius, style = Stroke(stroke))
+
+    val top = (position.value - index) * (size.height + LibraryRowSpacing.roundToPx())
+    if (top > -size.height && top < size.height) {
+        val offset = Offset(0f, top)
+        drawRoundRect(fill, offset, size, CornerRadius(radius))
+        drawRoundRect(selectedOutline, offset + inset, borderSize, borderRadius, style = Stroke(stroke))
     }
 }
 
@@ -750,7 +800,10 @@ private fun MenuButtonCompat(item: LibraryItem, cb: LibraryCallbacks, onArtwork:
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun LibraryItemMenuCompat(item: LibraryItem, cb: LibraryCallbacks, close: () -> Unit) {
+internal fun LibraryActionSheet(
+    close: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
     val landscape = LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -775,98 +828,110 @@ internal fun LibraryItemMenuCompat(item: LibraryItem, cb: LibraryCallbacks, clos
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = if (landscape) 22.dp else 16.dp)
                 .padding(bottom = if (landscape) 10.dp else 24.dp)
-                .align(Alignment.CenterHorizontally)
+                .align(Alignment.CenterHorizontally),
+            content = content
+        )
+    }
+}
+
+@Composable
+internal fun LibraryItemMenuCompat(item: LibraryItem, cb: LibraryCallbacks, close: () -> Unit) {
+    val landscape = LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
+    LibraryActionSheet(close) {
+        Text(
+            item.name,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        androidx.compose.material3.HorizontalDivider(
+            color = dividerColor()
+        )
+        val favoriteLabel = if (item.favorite) stringResource(R.string.ui_unfavorite) else stringResource(R.string.ui_favorite)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                item.name,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            androidx.compose.material3.HorizontalDivider(
-                color = dividerColor()
-            )
-            val favoriteLabel = if (item.favorite) stringResource(R.string.ui_unfavorite) else stringResource(R.string.ui_favorite)
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                LibraryActionTileCompat(
-                    if (item.favorite) TablerIcons.HeartFilled else TablerIcons.Heart,
-                    favoriteLabel,
-                    Modifier.weight(1f),
-                    horizontal = landscape
-                ) {
-                    close()
-                    cb.onAction(item.shortcutPath, LibraryComposeHost.ACTION_FAVORITE)
-                }
-                LibraryActionTileCompat(TablerIcons.Settings, stringResource(R.string.ui_configure), Modifier.weight(1f), horizontal = landscape) {
-                    close()
-                    cb.onAction(item.shortcutPath, LibraryComposeHost.ACTION_SETTINGS)
-                }
-                LibraryActionTileCompat(TablerIcons.Photo, stringResource(R.string.ui_artwork), Modifier.weight(1f), horizontal = landscape) {
-                    close()
-                    cb.onAction(item.shortcutPath, LibraryComposeHost.ACTION_ICON)
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                LibraryActionTileCompat(TablerIcons.Home, stringResource(R.string.ui_home_screen), Modifier.weight(1f), horizontal = landscape) {
-                    close()
-                    cb.onAction(item.shortcutPath, LibraryComposeHost.ACTION_HOME)
-                }
-                LibraryActionTileCompat(TablerIcons.Copy, stringResource(R.string.ui_clone), Modifier.weight(1f), horizontal = landscape) {
-                    close()
-                    cb.onAction(item.shortcutPath, LibraryComposeHost.ACTION_CLONE)
-                }
-                LibraryActionTileCompat(TablerIcons.Upload, stringResource(R.string.ui_export), Modifier.weight(1f), horizontal = landscape) {
-                    close()
-                    cb.onAction(item.shortcutPath, LibraryComposeHost.ACTION_EXPORT)
-                }
-            }
             LibraryActionTileCompat(
-                TablerIcons.Trash,
-                stringResource(R.string.ui_remove_from_library),
-                Modifier.fillMaxWidth().padding(top = 8.dp),
-                destructive = true,
+                if (item.favorite) TablerIcons.HeartFilled else TablerIcons.Heart,
+                favoriteLabel,
+                Modifier.weight(1f),
                 horizontal = landscape
             ) {
                 close()
-                cb.onAction(item.shortcutPath, LibraryComposeHost.ACTION_REMOVE)
+                cb.onAction(item.shortcutPath, LibraryComposeHost.ACTION_FAVORITE)
             }
+            LibraryActionTileCompat(TablerIcons.Settings, stringResource(R.string.ui_configure), Modifier.weight(1f), horizontal = landscape) {
+                close()
+                cb.onAction(item.shortcutPath, LibraryComposeHost.ACTION_SETTINGS)
+            }
+            LibraryActionTileCompat(TablerIcons.Photo, stringResource(R.string.ui_artwork), Modifier.weight(1f), horizontal = landscape) {
+                close()
+                cb.onAction(item.shortcutPath, LibraryComposeHost.ACTION_ICON)
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            LibraryActionTileCompat(TablerIcons.Home, stringResource(R.string.ui_home_screen), Modifier.weight(1f), horizontal = landscape) {
+                close()
+                cb.onAction(item.shortcutPath, LibraryComposeHost.ACTION_HOME)
+            }
+            LibraryActionTileCompat(TablerIcons.Copy, stringResource(R.string.ui_clone), Modifier.weight(1f), horizontal = landscape) {
+                close()
+                cb.onAction(item.shortcutPath, LibraryComposeHost.ACTION_CLONE)
+            }
+            LibraryActionTileCompat(TablerIcons.Upload, stringResource(R.string.ui_export), Modifier.weight(1f), horizontal = landscape) {
+                close()
+                cb.onAction(item.shortcutPath, LibraryComposeHost.ACTION_EXPORT)
+            }
+        }
+        LibraryActionTileCompat(
+            TablerIcons.Trash,
+            stringResource(R.string.ui_remove_from_library),
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            destructive = true,
+            horizontal = landscape
+        ) {
+            close()
+            cb.onAction(item.shortcutPath, LibraryComposeHost.ACTION_REMOVE)
         }
     }
 }
 
 @Composable
-private fun LibraryActionTileCompat(
+internal fun LibraryActionTileCompat(
     icon: ImageVector,
     label: String,
     modifier: Modifier,
     destructive: Boolean = false,
     horizontal: Boolean = false,
+    primary: Boolean = false,
+    maxLines: Int = 1,
     click: () -> Unit
 ) {
-    val tint = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    val tint = when {
+        primary -> Color.White
+        destructive -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onSurface
+    }
     Surface(
         onClick = click,
         modifier = modifier,
         shape = WinZShapes.Medium,
-        // Same fill and outline for every tile; "Remove from library" differs only by its red
-        // icon and label.
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .42f),
-        border = BorderStroke(1.dp, hairlineColor())
+        color = if (primary) controlAccentColor() else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .42f),
+        border = if (primary) null else BorderStroke(1.dp, hairlineColor())
     ) {
         Row(
             modifier = Modifier.padding(
                 horizontal = if (horizontal) 13.dp else 12.dp,
                 vertical = if (horizontal) 9.dp else 10.dp
             ),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (primary) Arrangement.Center else Arrangement.Start
         ) {
             Icon(icon, null, modifier = Modifier.size(if (horizontal) 21.dp else 23.dp), tint = tint)
             Spacer(Modifier.width(9.dp))
@@ -874,7 +939,7 @@ private fun LibraryActionTileCompat(
                 label,
                 style = if (horizontal) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
                 color = tint,
-                maxLines = 1,
+                maxLines = maxLines,
                 overflow = TextOverflow.Ellipsis
             )
         }

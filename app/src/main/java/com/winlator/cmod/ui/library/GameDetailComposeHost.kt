@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -34,13 +35,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -241,30 +241,62 @@ private fun LandscapeDetail(
 @Composable
 private fun LandscapeDetailMenu(items: List<DetailActionItem>, size: Dp) {
     var expanded by remember { mutableStateOf(false) }
-    Box {
-        ArtPlateButton({ expanded = true }, Modifier, size) {
-            Icon(TablerIcons.DotsVertical, stringResource(R.string.ui_more_options), Modifier.size(25.dp).rotate(90f))
+    ArtPlateButton({ expanded = true }, Modifier, size) {
+        Icon(TablerIcons.DotsVertical, stringResource(R.string.ui_more_options), Modifier.size(25.dp).rotate(90f))
+    }
+
+    if (expanded) {
+        val settings = items.first()
+        val remove = items.last()
+        val secondaryActions = items.drop(1).dropLast(1)
+        val close = { expanded = false }
+        val runAction: (DetailActionItem) -> Unit = { item ->
+            close()
+            item.onClick()
         }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            shape = WinZShapes.Medium,
-            containerColor = MaterialTheme.colorScheme.surface
-        ) {
-            items.forEach { item ->
-                val tint = when {
-                    item.destructive -> destructiveColor()
-                    item.accent -> controlAccentColor()
-                    else -> MaterialTheme.colorScheme.onSurface
-                }
-                DropdownMenuItem(
-                    text = { Text(item.listLabel, color = tint) },
-                    leadingIcon = { Icon(item.icon, null, tint = tint) },
-                    onClick = {
-                        expanded = false
-                        item.onClick()
+        LibraryActionSheet(close) {
+            Column(
+                Modifier.fillMaxWidth().padding(top = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                LibraryActionTileCompat(
+                    settings.icon,
+                    stringResource(R.string.settings),
+                    Modifier.fillMaxWidth(),
+                    horizontal = true,
+                    primary = true
+                ) { runAction(settings) }
+
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val columns = if (maxWidth >= 480.dp) secondaryActions.size else 1
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        secondaryActions.chunked(columns).forEach { rowItems ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                rowItems.forEach { item ->
+                                    LibraryActionTileCompat(
+                                        item.icon,
+                                        item.listLabel,
+                                        Modifier.weight(1f),
+                                        horizontal = true,
+                                        maxLines = 2
+                                    ) { runAction(item) }
+                                }
+                            }
+                        }
                     }
-                )
+                }
+
+                TextButton(
+                    onClick = { runAction(remove) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = WinZShapes.Medium,
+                    colors = ButtonDefaults.textButtonColors(contentColor = destructiveColor()),
+                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 9.dp)
+                ) {
+                    Icon(remove.icon, contentDescription = null, modifier = Modifier.size(21.dp))
+                    Spacer(Modifier.width(9.dp))
+                    Text(remove.listLabel, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                }
             }
         }
     }

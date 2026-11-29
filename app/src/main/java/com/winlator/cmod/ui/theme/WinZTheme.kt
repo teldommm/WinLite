@@ -133,6 +133,9 @@ object WinlatorThemeManager {
     }
 }
 
+// Shared foreground red for destructive actions and error states in every theme.
+private val DestructiveRed = Color(0xFFD03B3B)
+
 // Tuned to match claude.ai's own dark theme (extracted from the app's resources.arsc,
 // night config: bg100/bg300/text100/text300/text500/oat/claude_widget_tile).
 private val BlackColors = darkColorScheme(
@@ -145,7 +148,7 @@ private val BlackColors = darkColorScheme(
     surface = Color(0xE620201F), onSurface = Color(0xFFF9F9F7),
     surfaceVariant = Color(0xFF313130), onSurfaceVariant = Color(0xFF97958D),
     outline = Color(0xFF3D3D3A), outlineVariant = Color(0xFF242423),
-    error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
+    error = DestructiveRed, onError = Color.White,
     // Tokens below were unset, so Material3 filled them from its purple baseline palette
     // (menus/app bars/dialogs with no explicit color picked those up). Same neutral ramp.
     tertiary = Color(0xFFC3C2B7), onTertiary = Color(0xFF151515),
@@ -168,10 +171,6 @@ internal fun controlAccentFor(theme: WinlatorThemeType): Color = ControlAccent
 
 @Composable
 fun controlAccentColor(): Color = controlAccentFor(WinlatorThemeManager.currentTheme())
-
-// Danger/destructive red for Remove/Delete-style confirm buttons and the components manager's
-// Delete/In-use rows. Same red across all three themes, same treatment as controlAccentColor above.
-private val DestructiveRed = Color(0xFFD03B3B)
 
 internal fun destructiveFor(theme: WinlatorThemeType): Color = DestructiveRed
 
@@ -326,7 +325,7 @@ private val AmoledColors = darkColorScheme(
     surface = Color(0xE6050505), onSurface = Color(0xFFF7F7F7),
     surfaceVariant = Color(0xFF0D0D0D), onSurfaceVariant = Color(0xFFAAAAAA),
     outline = Color(0xFF383838), outlineVariant = Color(0xFF202020),
-    error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
+    error = DestructiveRed, onError = Color.White,
     tertiary = Color(0xFFD0D0D0), onTertiary = Color.Black,
     tertiaryContainer = Color(0xFF101010), onTertiaryContainer = Color(0xFFECECEC),
     errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6),
@@ -348,7 +347,7 @@ private val WhiteColors = lightColorScheme(
     surface = Color(0xE6FFFFFF), onSurface = Color(0xFF18191D),
     surfaceVariant = Color(0xFFE8E9ED), onSurfaceVariant = Color(0xFF60636B),
     outline = Color(0xFF92959D), outlineVariant = Color(0xFFD1D3D8),
-    error = Color(0xFFBA1A1A), onError = Color.White,
+    error = DestructiveRed, onError = Color.White,
     tertiary = Color(0xFF555861), onTertiary = Color.White,
     tertiaryContainer = Color(0xFFE7E8EC), onTertiaryContainer = Color(0xFF26282E),
     errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002),
