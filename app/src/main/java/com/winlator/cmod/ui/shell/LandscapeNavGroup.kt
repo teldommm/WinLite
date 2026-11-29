@@ -39,13 +39,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import com.winlator.cmod.ui.ShellChrome
 import com.winlator.cmod.R
 import com.winlator.cmod.ui.theme.WinZMotion
@@ -53,6 +58,8 @@ import com.winlator.cmod.ui.theme.WinZShapes
 import com.winlator.cmod.ui.theme.hairlineColor
 import com.winlator.cmod.ui.theme.TablerIcons
 import androidx.compose.ui.graphics.vector.ImageVector
+
+private val LabelEndPadding = 8.dp
 
 private data class LandscapeDestination(val id: Int, val icon: ImageVector, val label: Int)
 
@@ -68,10 +75,33 @@ internal fun LandscapeNavGroup(selected: Int, onNavigate: (Int) -> Unit, modifie
     val iconWidth = if (compact) 34.dp else 38.dp
     val gap = 2.dp
     val cellHeight = 42.dp
-    val labelWidth = (
+    val labels = landscapeDestinations.map { stringResource(it.label) }
+    val labelStyle = MaterialTheme.typography.labelLarge
+    val labelMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val availableLabelWidth = (
         LocalConfiguration.current.screenWidthDp.dp / 2 - ShellChrome.landscapeStatusWidth(compact) / 2 -
             ShellChrome.LandscapeChromeMargin - ShellChrome.LandscapeChromeGap - iconWidth * 3 - 10.dp
-        ).coerceIn(0.dp, 102.dp)
+        ).coerceAtLeast(0.dp)
+    val naturalLabelWidth = with(density) {
+        labels.maxOf { labelMeasurer.measure(it, style = labelStyle, maxLines = 1).size.width }.toDp()
+    }
+    val labelWidth = minOf(availableLabelWidth, naturalLabelWidth + LabelEndPadding + 1.dp)
+    val labelConstraints = with(density) {
+        Constraints(
+            maxWidth = (labelWidth.roundToPx() - LabelEndPadding.roundToPx()).coerceAtLeast(0),
+            maxHeight = cellHeight.roundToPx()
+        )
+    }
+    val candidateStyles = listOf(labelStyle) + listOf(13.sp, 11.sp, 9.sp).map { size ->
+        labelStyle.copy(fontSize = size, lineHeight = 1.2.em)
+    }
+    val labelStyles = labels.map { label ->
+        candidateStyles.firstOrNull { style ->
+            !labelMeasurer.measure(label, style = style, maxLines = 2, constraints = labelConstraints)
+                .hasVisualOverflow
+        }
+    }
     val transition = updateTransition(selected, label = "landscapeNavigation")
     val pillLeft by transition.animateDp(
         transitionSpec = { WinZMotion.standard(WinZMotion.DurationPill) },
@@ -115,18 +145,19 @@ internal fun LandscapeNavGroup(selected: Int, onNavigate: (Int) -> Unit, modifie
             },
             horizontalArrangement = Arrangement.spacedBy(gap)
         ) {
-            landscapeDestinations.forEach { destination ->
+            landscapeDestinations.forEachIndexed { index, destination ->
                 val progress by transition.animateFloat(
                     transitionSpec = { WinZMotion.standard(WinZMotion.DurationPill) },
                     label = "landscapeLabelWidth"
                 ) { if (it == destination.id) 1f else 0f }
                 NavCell(
                     icon = destination.icon,
-                    description = stringResource(destination.label),
+                    description = labels[index],
                     selected = selected == destination.id,
                     progress = progress,
                     iconWidth = iconWidth,
                     labelWidth = labelWidth,
+                    labelStyle = labelStyles[index],
                     cellHeight = cellHeight,
                     onClick = { onNavigate(destination.id) }
                 )
@@ -143,6 +174,7 @@ private fun NavCell(
     progress: Float,
     iconWidth: Dp,
     labelWidth: Dp,
+    labelStyle: TextStyle?,
     cellHeight: Dp,
     onClick: () -> Unit
 ) {
@@ -175,19 +207,20 @@ private fun NavCell(
             Icon(icon, null, tint = tint, modifier = Modifier.size(21.dp))
         }
         Box(Modifier.width(labelWidth * progress).clipToBounds(), contentAlignment = Alignment.CenterStart) {
-            Text(
-                text = description,
-                modifier = Modifier
-                    .clearAndSetSemantics { }
-                    .wrapContentWidth(Alignment.Start, unbounded = true)
-                    .width(labelWidth)
-                    .padding(end = 8.dp)
-                    .graphicsLayer { alpha = progress },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.labelLarge,
-                color = tint
-            )
+            if (labelStyle != null) {
+                Text(
+                    text = description,
+                    modifier = Modifier
+                        .clearAndSetSemantics { }
+                        .wrapContentWidth(Alignment.Start, unbounded = true)
+                        .width(labelWidth)
+                        .padding(end = LabelEndPadding)
+                        .graphicsLayer { alpha = progress },
+                    maxLines = 2,
+                    style = labelStyle,
+                    color = tint
+                )
+            }
         }
     }
 }

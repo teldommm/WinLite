@@ -537,10 +537,14 @@ private fun CompactArtworkCard(
         label = "libraryRowOutline"
     )
     Surface(
-        modifier = modifier.fillMaxWidth().semantics { this.selected = selected }.combinedClickable(
-            onClick = onClick,
-            onLongClick = { cb.onAction(item.shortcutPath, LibraryComposeHost.ACTION_SETTINGS) }
-        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(WinZShapes.Medium)
+            .semantics { this.selected = selected }
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = { cb.onAction(item.shortcutPath, LibraryComposeHost.ACTION_SETTINGS) }
+            ),
         shape = WinZShapes.Medium,
         color = fill,
         contentColor = colors.onSurface,
@@ -567,10 +571,14 @@ private fun CompactArtworkCard(
 @Composable
 private fun BannerArtworkCard(item: LibraryItem, cb: LibraryCallbacks, modifier: Modifier = Modifier) {
     Surface(
-        modifier = modifier.fillMaxWidth().aspectRatio(.72f).combinedClickable(
-            onClick = { cb.onOpen(item.shortcutPath) },
-            onLongClick = { cb.onAction(item.shortcutPath, LibraryComposeHost.ACTION_SETTINGS) }
-        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .aspectRatio(.72f)
+            .clip(WinZShapes.Large)
+            .combinedClickable(
+                onClick = { cb.onOpen(item.shortcutPath) },
+                onLongClick = { cb.onAction(item.shortcutPath, LibraryComposeHost.ACTION_SETTINGS) }
+            ),
         shape = WinZShapes.Large,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, hairlineColor())
@@ -603,10 +611,7 @@ private fun LibraryPreviewCard(item: LibraryItem, cb: LibraryCallbacks, bannerHe
                 Modifier.fillMaxWidth().height(bannerHeight).clip(WinZShapes.Medium)
             )
             Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 4.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    LibraryGameLabels(item, Modifier.weight(1f), large = true)
-                    MenuButtonCompat(item, cb)
-                }
+                LibraryGameLabels(item, Modifier.fillMaxWidth(), large = true)
                 Row(
                     Modifier.padding(top = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

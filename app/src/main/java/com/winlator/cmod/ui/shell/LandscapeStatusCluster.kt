@@ -44,7 +44,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -98,12 +97,11 @@ internal fun LandscapeStatusCluster(modifier: Modifier = Modifier) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 10.dp),
+                .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
         ) {
-            // 43dp: with tabular digits "06:10" is ~40dp at 14sp, so 38dp clipped the 0.
-            StatusText(state.time, Modifier.width(43.dp), 14, FontWeight.Medium, textColor)
+            StatusText(state.time, 14, textColor)
 
             val netIcon: ImageVector = when (state.network) {
                 NetKind.Wifi -> TablerIcons.Wifi
@@ -125,23 +123,13 @@ internal fun LandscapeStatusCluster(modifier: Modifier = Modifier) {
                     fill = batteryColor
                 )
                 if (!compact) {
-                    // The bolt lives inside the fixed-width percentage box, after the glyph, so it no
-                    // longer needs its own always-reserved slot between the network icon and the
-                    // battery (that empty slot was what made the gap look too wide). The box is a fixed
-                    // width, so plugging in only moves the number inside it, never the other items.
-                    Row(
-                        Modifier.width(44.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Start
-                    ) {
-                        if (state.charging) {
-                            Icon(TablerIcons.Bolt, null, tint = primary, modifier = Modifier.size(11.dp))
-                        }
+                    if (state.charging) {
+                        Icon(TablerIcons.Bolt, null, tint = primary, modifier = Modifier.size(11.dp))
+                    }
+                    if (state.percent >= 0) {
                         StatusText(
-                            if (state.percent >= 0) "${state.percent}%" else "",
-                            Modifier,
+                            "${state.percent}%",
                             12,
-                            FontWeight.Medium,
                             if (low) MaterialTheme.colorScheme.error else textColor
                         )
                     }
@@ -152,20 +140,18 @@ internal fun LandscapeStatusCluster(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun StatusText(text: String, modifier: Modifier, sizeDp: Int, weight: FontWeight, color: Color) {
+private fun StatusText(text: String, sizeDp: Int, color: Color) {
     // dp-based size: this chrome has fixed geometry, so it ignores the system font scale.
     val size = with(LocalDensity.current) { sizeDp.dp.toSp() }
     Text(
         text = text,
-        modifier = modifier,
         color = color,
         maxLines = 1,
         softWrap = false,
         overflow = androidx.compose.ui.text.style.TextOverflow.Visible,
-        textAlign = TextAlign.Center,
         style = MaterialTheme.typography.labelLarge.copy(
             fontSize = size,
-            fontWeight = weight,
+            fontWeight = FontWeight.Medium,
             lineHeight = TextUnit.Unspecified,
             fontFeatureSettings = "tnum"
         )
