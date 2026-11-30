@@ -5,9 +5,11 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -261,8 +263,8 @@ private fun RailNavButton(
 // ---------- Combined Pause / Exit cell ----------
 //
 // One cell, two faces: Pause (or Resume while paused) and Exit. A horizontal swipe slides
-// between them (left = Exit, right = Pause); a tap runs the face that is showing. The cell is
-// always filled so it reads as a distinct control even at a glance, with two dots showing
+// between them (left = Exit, right = Pause); a tap runs the face that is showing. Holding the
+// Pause face opens the exit confirmation. The cell is always filled, with two dots showing
 // which face is up. The faces also differ by colour: Exit tints the fill red, and the paused
 // state (which used to be shown by the fill) is now an accent play icon plus an accent border.
 // D-pad left/right switches faces for gamepad / keyboard focus, and both actions are exposed
@@ -270,6 +272,7 @@ private fun RailNavButton(
 
 private const val SESSION_SWIPE_THRESHOLD_DP = 16f
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RailSessionButton(state: SidebarRailState, callbacks: SidebarRailCallbacks, cell: Dp) {
     val density = LocalDensity.current
@@ -355,7 +358,11 @@ private fun RailSessionButton(state: SidebarRailState, callbacks: SidebarRailCal
                     }
                 )
             }
-            .clickable(onClick = onTap)
+            .combinedClickable(
+                onClick = onTap,
+                onLongClick = if (exitMode) null else callbacks::onExit,
+                onLongClickLabel = if (exitMode) null else uiStr(R.string.exit_game)
+            )
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 when (event.key) {
