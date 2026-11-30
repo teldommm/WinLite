@@ -18,6 +18,7 @@ import com.winlator.cmod.container.Shortcut;
 import com.winlator.cmod.contents.ContentProfile;
 import com.winlator.cmod.contents.ContentsManager;
 import com.winlator.cmod.core.Callback;
+import com.winlator.cmod.core.DefaultVersion;
 import com.winlator.cmod.core.EnvVars;
 import com.winlator.cmod.core.FileUtils;
 import com.winlator.cmod.core.GPUInformation;
@@ -26,6 +27,7 @@ import com.winlator.cmod.core.OnExtractFileListener;
 import com.winlator.cmod.core.ProcessHelper;
 import com.winlator.cmod.core.TarCompressorUtils;
 import com.winlator.cmod.core.WineInfo;
+import com.winlator.cmod.core.WineRegistryEditor;
 import com.winlator.cmod.fexcore.FEXCorePreset;
 import com.winlator.cmod.fexcore.FEXCorePresetManager;
 import com.winlator.cmod.xconnector.UnixSocketConfig;
@@ -175,7 +177,7 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         }
     }
 
-    private void extractEmulatorsDlls() {;
+    private void extractEmulatorsDlls() {
         Context context = environment.getContext();
         File rootDir = environment.getImageFs().getRootDir();
         File system32dir = new File(rootDir + "/home/xuser/.wine/drive_c/windows/system32");
@@ -235,6 +237,59 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
             }
         }
         if (containerDataChanged) container.saveData();
+        configureX64Translator(context, rootDir, system32dir);
+    }
+
+    private void configureX64Translator(Context context, File rootDir, File system32dir) {
+        String selection = container.getExtra(Container.EXTRA_EMULATOR64, Container.DEFAULT_EMULATOR);
+        if (shortcut != null) selection = shortcut.getExtra(Container.EXTRA_EMULATOR64, selection);
+        boolean useBox64EC = Container.EMULATOR64_BOX64EC.equals(selection);
+        File systemReg = new File(rootDir, ImageFs.WINEPREFIX + "/system.reg");
+        if (!systemReg.isFile()) {
+            if (useBox64EC) Log.w("GuestProgramLauncherComponent", "Box64EC requires an initialized Wine prefix");
+            return;
+        }
+
+        File box64ec = new File(system32dir, "box64ec.dll");
+        boolean installed = useBox64EC && installBox64EC(context, box64ec);
+        // Wine uses this entry for x86-64. HODLL is selected separately for 32-bit guests.
+        String key = "Software\\Microsoft\\Wow64\\amd64";
+        try (WineRegistryEditor registry = new WineRegistryEditor(systemReg)) {
+            String current = registry.getStringValue(key, null);
+            if (installed && !box64ec.getName().equals(current)) {
+                registry.setStringValue(key, null, box64ec.getName());
+            } else if (!installed && box64ec.getName().equalsIgnoreCase(current)) {
+                registry.setStringValue(key, null, "libarm64ecfex.dll");
+            }
+        }
+        if (installed) {
+            Log.i("GuestProgramLauncherComponent", "Selected x86-64 translator: Box64EC " + DefaultVersion.BOX64EC);
+        } else if (useBox64EC) {
+            Log.w("GuestProgramLauncherComponent", "Box64EC unavailable, falling back to FEXCore");
+        }
+    }
+
+    private boolean installBox64EC(Context context, File dll) {
+        if (dll.isFile() && dll.length() > 0) return true;
+
+        File system32dir = dll.getParentFile();
+        File staged = null;
+        try {
+            staged = File.createTempFile("box64ec-", ".tmp", system32dir);
+            File target = staged;
+            String asset = "wowbox64/box64ec-" + DefaultVersion.BOX64EC + ".tzst";
+            if (!TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context, asset, system32dir,
+                    (file, size) -> file.equals(dll) ? target : null) || staged.length() == 0) {
+                return false;
+            }
+            Files.move(staged.toPath(), dll.toPath(), StandardCopyOption.ATOMIC_MOVE);
+            return true;
+        } catch (IOException e) {
+            Log.w("GuestProgramLauncherComponent", "Unable to install bundled Box64EC", e);
+            return false;
+        } finally {
+            if (staged != null) staged.delete();
+        }
     }
 
     public GuestProgramLauncherComponent(ContentsManager contentsManager, ContentProfile wineProfile, Shortcut shortcut) {

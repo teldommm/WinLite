@@ -253,6 +253,8 @@ private class ShortcutEditorStateV2(val shortcut: Shortcut) {
 
     private val emulatorRaw = StringUtils.parseIdentifier(shortcut.getExtra("emulator", container.getEmulator()))
     var emulator by mutableStateOf(if (!arm64) "Box64" else if (emulatorRaw.equals("FEXCore", true)) "FEXCore" else "WOWBox64")
+    var emulator64 by mutableStateOf(shortcut.getExtra(Container.EXTRA_EMULATOR64,
+        container.getExtra(Container.EXTRA_EMULATOR64, Container.DEFAULT_EMULATOR)))
     var fexVersion by mutableStateOf(shortcut.getExtra("fexcoreVersion", container.getFEXCoreVersion().orEmpty()))
     var boxVersion by mutableStateOf(shortcut.getExtra("box64Version", container.getBox64Version().orEmpty()))
     var fexPreset by mutableStateOf(shortcut.getExtra("fexcorePreset", container.getFEXCorePreset()))
@@ -1048,6 +1050,12 @@ private fun ShortcutCategoryV2(
                     SettingChoice(uiStr(R.string.ui_32_bit_emulator), s.emulator, listOf("FEXCore", "WOWBox64")) {
                         s.emulator = it; s.extra("emulator", if (it == "FEXCore") "FEXCore" else "Box64")
                     }
+                    SettingsDivider()
+                    SettingChoice(uiStr(R.string.ui_64_bit_emulator), s.emulator64,
+                        listOf(Container.DEFAULT_EMULATOR, Container.EMULATOR64_BOX64EC)) {
+                        s.emulator64 = it
+                        s.extra(Container.EXTRA_EMULATOR64, it)
+                    }
                     catalog?.let { c ->
                         SettingsDivider()
                         SettingInstallChoice(uiStr(R.string.ui_fexcore_version), s.fexVersion, c.fex, s.installing, "FEXCore",
@@ -1072,6 +1080,8 @@ private fun ShortcutCategoryV2(
                             s.boxVersion = it; s.extra("box64Version", it)
                         }
                     }
+                }
+                RevealSection(visible = !s.arm64 || s.emulator == "WOWBox64" || s.emulator64 == Container.EMULATOR64_BOX64EC) {
                     SettingsDivider()
                     SettingMappedChoice(uiStr(R.string.box64_preset), s.boxPreset, boxPresets) { s.boxPreset = it; s.extra("box64Preset", it) }
                 }

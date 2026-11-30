@@ -240,6 +240,8 @@ private class ContainerEditorStateV2(
     var ddrawWrapper by mutableStateOf(readConfig(wrapperConfig, "ddrawrapper", ',').ifBlank { "none" })
 
     var emulator by mutableStateOf(editing?.emulator ?: "FEXCore")
+    var emulator64 by mutableStateOf(editing?.getExtra(Container.EXTRA_EMULATOR64, Container.DEFAULT_EMULATOR)
+        ?: Container.DEFAULT_EMULATOR)
     var fexVersion by mutableStateOf(editing?.fexCoreVersion ?: DefaultVersion.FEXCORE)
     var boxVersion by mutableStateOf(editing?.box64Version ?: DefaultVersion.BOX64)
     var fexPreset by mutableStateOf(editing?.fexCorePreset ?: FEXCorePreset.INTERMEDIATE)
@@ -493,6 +495,7 @@ internal fun ContainerEditorV2(editId: Int?, onBack: () -> Unit, onCreated: () -
         container.setDesktopTheme(containerDesktopThemeValueV2(state.desktopTheme, state.desktopBackground, state.wallpaperStamp))
         container.setMidiSoundFont(state.soundFont)
         container.setLC_ALL(state.locale)
+        if (arm64) container.putExtra(Container.EXTRA_EMULATOR64, state.emulator64)
         container.putExtra("hudMode", state.hudMode.toString())
         container.putExtra("mouseWarpOverride", state.mouseWarp)
         container.putExtra("openGlDefaultInitialized", if (state.openGlDefaultInitialized) "1" else "0")
@@ -551,6 +554,7 @@ internal fun ContainerEditorV2(editId: Int?, onBack: () -> Unit, onCreated: () -
                 put("midiSoundFont", state.soundFont)
                 put("lc_all", state.locale)
                 put("extraData", JSONObject()
+                    .put(Container.EXTRA_EMULATOR64, if (arm64) state.emulator64 else Container.DEFAULT_EMULATOR)
                     .put("hudMode", state.hudMode.toString())
                     .put("mouseWarpOverride", state.mouseWarp)
                     .put("surfaceFormat", state.surfaceFormat.id)
@@ -1029,6 +1033,9 @@ private fun ContainerCategoryV2(
             SettingsCard {
                 if (arm64) {
                     SettingChoice(uiStr(R.string.ui_32_bit_emulator), s.emulator, listOf("FEXCore", "WOWBox64")) { s.emulator = it }
+                    SettingsDivider()
+                    SettingChoice(uiStr(R.string.ui_64_bit_emulator), s.emulator64,
+                        listOf(Container.DEFAULT_EMULATOR, Container.EMULATOR64_BOX64EC)) { s.emulator64 = it }
                     catalog?.let { c ->
                         SettingsDivider()
                         SettingInstallChoice(uiStr(R.string.ui_fexcore_version), s.fexVersion, c.fex, installing, "FEXCore", { v ->
@@ -1051,6 +1058,8 @@ private fun ContainerCategoryV2(
                             installRuntime(type, v) { installed -> s.boxVersion = installed }
                         }) { s.boxVersion = it }
                     }
+                }
+                RevealSection(visible = !arm64 || s.emulator == "WOWBox64" || s.emulator64 == Container.EMULATOR64_BOX64EC) {
                     SettingsDivider()
                     SettingMappedChoice(uiStr(R.string.box64_preset), s.boxPreset, boxPresets) { s.boxPreset = it }
                 }

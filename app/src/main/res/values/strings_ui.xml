@@ -460,6 +460,7 @@
     <string name="ui_wine_renderer">Wine Renderer</string>
     <string name="ui_video_memory">Video Memory</string>
     <string name="ui_32_bit_emulator">32-bit Emulator</string>
+    <string name="ui_64_bit_emulator">64-bit Emulator</string>
     <string name="ui_fexcore_version">FEXCore Version</string>
     <string name="ui_force_ssbs">Force SSBS</string>
     <string name="ui_version">%1$s Version</string>

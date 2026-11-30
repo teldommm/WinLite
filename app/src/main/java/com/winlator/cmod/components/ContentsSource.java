@@ -7,6 +7,7 @@ import com.winlator.cmod.R;
 import com.winlator.cmod.core.BundledComponents;
 import com.winlator.cmod.contents.ContentProfile;
 import com.winlator.cmod.contents.ContentsManager;
+import com.winlator.cmod.core.DefaultVersion;
 import com.winlator.cmod.core.Downloader;
 import com.winlator.cmod.core.RemoteSources;
 import com.winlator.cmod.core.VersionOrder;
@@ -128,6 +129,10 @@ public final class ContentsSource implements ComponentSource {
         for (Map.Entry<String, ContentEntry> guess : newest.entrySet()) {
             if (!typesWithMarks.contains(guess.getKey())) guess.getValue().recommended = true;
         }
+        ContentProfile box64ec = new ContentProfile();
+        box64ec.type = ContentProfile.ContentType.CONTENT_TYPE_WOWBOX64;
+        box64ec.verName = "Box64EC " + DefaultVersion.BOX64EC;
+        out.add(new ContentEntry(displayType(box64ec.type), box64ec, null, true));
         return out;
     }
 

@@ -3,6 +3,7 @@ package com.winlator.cmod.core;
 public abstract class DefaultVersion {
     public static final String BOX64 = "0.4.4";
     public static final String WOWBOX64 = "0.4.4";
+    public static final String BOX64EC = "0.4.5exp";
     public static final String FEXCORE = "2610";
     // Every FEXCore build shipped in assets/fexcore (fexcore-<version>.tzst), default first.
     public static final String[] FEXCORE_BUNDLED = { FEXCORE, "2610-unix" };
