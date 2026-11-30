@@ -98,6 +98,7 @@ import com.winlator.cmod.ui.settings.SettingChoice
 import com.winlator.cmod.ui.settings.SettingDriverChoice
 import com.winlator.cmod.ui.settings.SettingInstallChoice
 import com.winlator.cmod.ui.settings.SettingMappedChoice
+import com.winlator.cmod.ui.settings.emulator64Labels
 import com.winlator.cmod.ui.settings.ResolutionField
 import com.winlator.cmod.ui.settings.SettingText
 import com.winlator.cmod.ui.settings.SettingToggle
@@ -240,8 +241,7 @@ private class ContainerEditorStateV2(
     var ddrawWrapper by mutableStateOf(readConfig(wrapperConfig, "ddrawrapper", ',').ifBlank { "none" })
 
     var emulator by mutableStateOf(editing?.emulator ?: "FEXCore")
-    var emulator64 by mutableStateOf(editing?.getExtra(Container.EXTRA_EMULATOR64, Container.DEFAULT_EMULATOR)
-        ?: Container.DEFAULT_EMULATOR)
+    var emulator64 by mutableStateOf(editing?.emulator64 ?: Container.DEFAULT_EMULATOR)
     var fexVersion by mutableStateOf(editing?.fexCoreVersion ?: DefaultVersion.FEXCORE)
     var boxVersion by mutableStateOf(editing?.box64Version ?: DefaultVersion.BOX64)
     var fexPreset by mutableStateOf(editing?.fexCorePreset ?: FEXCorePreset.INTERMEDIATE)
@@ -1034,16 +1034,20 @@ private fun ContainerCategoryV2(
                 if (arm64) {
                     SettingChoice(uiStr(R.string.ui_32_bit_emulator), s.emulator, listOf("FEXCore", "WOWBox64")) { s.emulator = it }
                     SettingsDivider()
-                    SettingChoice(uiStr(R.string.ui_64_bit_emulator), s.emulator64,
-                        listOf(Container.DEFAULT_EMULATOR, Container.EMULATOR64_BOX64EC)) { s.emulator64 = it }
-                    catalog?.let { c ->
-                        SettingsDivider()
-                        SettingInstallChoice(uiStr(R.string.ui_fexcore_version), s.fexVersion, c.fex, installing, "FEXCore", { v ->
-                            installRuntime("FEXCore", v) { installed -> s.fexVersion = installed }
-                        }) { s.fexVersion = it }
+                    SettingMappedChoice(uiStr(R.string.ui_64_bit_emulator), s.emulator64, emulator64Labels) {
+                        s.emulator64 = it
                     }
-                    SettingsDivider()
-                    SettingMappedChoice(uiStr(R.string.fexcore_preset), s.fexPreset, fexPresets) { s.fexPreset = it }
+                    val fex64 = s.emulator64 == Container.DEFAULT_EMULATOR
+                    RevealSection(visible = fex64 || s.emulator == Container.DEFAULT_EMULATOR) {
+                        catalog?.let { c ->
+                            SettingsDivider()
+                            SettingInstallChoice(uiStr(if (fex64) R.string.ui_fexcore_version else R.string.ui_fexcore_version_32), s.fexVersion, c.fex, installing, "FEXCore", { v ->
+                                installRuntime("FEXCore", v) { installed -> s.fexVersion = installed }
+                            }) { s.fexVersion = it }
+                        }
+                        SettingsDivider()
+                        SettingMappedChoice(uiStr(if (fex64) R.string.fexcore_preset else R.string.ui_fexcore_preset_32), s.fexPreset, fexPresets) { s.fexPreset = it }
+                    }
                     RevealSection(visible = ForceSsbs.isSupportedWine(s.runtime)) {
                         SettingsDivider()
                         SettingToggle(uiStr(R.string.ui_force_ssbs), s.forceSsbs) { s.forceSsbs = it }

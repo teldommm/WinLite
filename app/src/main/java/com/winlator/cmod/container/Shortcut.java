@@ -18,15 +18,18 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class Shortcut {
     public final Container container;
     public final String name;
-    public final String path;
+    public String path;
     public Bitmap icon;
     public final File file;
     public File iconFile;
@@ -36,6 +39,8 @@ public class Shortcut {
     private String customCoverArtPath;
 
     private static final String COVER_ART_DIR = "app_data/cover_arts/";
+    private static final Pattern INLINE_EXEC_ARGS = Pattern.compile(
+            "(?i)^(?:\"[^\"]+\"|[^\"].*\\.(?:exe|lnk|bat|cmd|msi))(\\s+.+)$");
 
     public Shortcut(Container container, File file) {
         this.container = container;
@@ -115,17 +120,64 @@ public class Shortcut {
         this.icon = icon;
         this.iconFile = iconFile;
 
-        if (execArgs.contains("wine ")) {
-            this.path = StringUtils.unescape(execArgs.substring(execArgs.lastIndexOf("wine ") + 4));
-        } else {
-            this.path = execArgs;
-        }
+        int wineCommandEnd = wineCommandEnd(execArgs);
+        this.path = wineCommandEnd != 0 ? StringUtils.unescape(execArgs.substring(wineCommandEnd)) : execArgs;
 
         this.wmClass = wmClass;
 
         this.customCoverArtPath = getExtra("customCoverArtPath");
         loadCoverArt();
         Container.checkObsoleteOrMissingProperties(extraData);
+    }
+
+    private static int wineCommandEnd(String command) {
+        if (command.startsWith("wine ")) return 5;
+        int offset = command.indexOf(" wine ");
+        if (offset == -1) offset = command.indexOf("/wine ");
+        return offset == -1 ? 0 : offset + 6;
+    }
+
+    /** Changes the launch target on disk and in this instance. The caller holds the edit lease. */
+    public boolean setExecutablePath(String executable) {
+        if (!file.isFile() || !file.getName().endsWith(".desktop") ||
+                executable.indexOf('"') >= 0 || executable.indexOf('\r') >= 0 || executable.indexOf('\n') >= 0) {
+            return false;
+        }
+
+        File staged = null;
+        try {
+            List<String> lines = Files.readAllLines(file.toPath(), StandardCharsets.UTF_8);
+            int desktop = -1;
+            int exec = -1;
+            for (int i = 0; i < lines.size(); i++) {
+                String line = lines.get(i).trim();
+                if (line.equals("[Desktop Entry]")) desktop = i;
+                else if (desktop >= 0 && line.startsWith("[")) break;
+                else if (desktop >= 0 && line.startsWith("Exec=")) exec = i;
+            }
+            if (desktop == -1) return false;
+
+            String oldCommand = exec < 0 ? "" : lines.get(exec).trim().substring(5);
+            int wineCommandEnd = wineCommandEnd(oldCommand);
+            String prefix = wineCommandEnd == 0 ? "wine " : oldCommand.substring(0, wineCommandEnd);
+            Matcher oldTarget = INLINE_EXEC_ARGS.matcher(oldCommand.substring(wineCommandEnd));
+            String arguments = oldTarget.matches() ? oldTarget.group(1) : "";
+            String encodedPath = "\"" + executable.replace("\\", "\\\\\\\\") + "\"";
+            String entry = "Exec=" + prefix + encodedPath + arguments;
+            if (exec < 0) lines.add(desktop + 1, entry);
+            else lines.set(exec, entry);
+
+            staged = File.createTempFile("shortcut-exe-", ".tmp", file.getAbsoluteFile().getParentFile());
+            Files.write(staged.toPath(), lines, StandardCharsets.UTF_8);
+            Files.move(staged.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            path = StringUtils.unescape(encodedPath + arguments);
+            return true;
+        } catch (IOException e) {
+            Log.w("Shortcut", "Could not update executable", e);
+            return false;
+        } finally {
+            if (staged != null) staged.delete();
+        }
     }
 
     private void loadCoverArt() {

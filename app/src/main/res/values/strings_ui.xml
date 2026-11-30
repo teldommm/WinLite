@@ -138,6 +138,10 @@
     <string name="ui_container_properties">Container properties</string>
     <string name="ui_calculating_storage">Calculating storage…</string>
     <string name="ui_drive_c">Drive C</string>
+    <string name="ui_game_executable">Game executable</string>
+    <string name="ui_select_game_executable">Select a game .exe</string>
+    <string name="ui_change_executable_busy">Close this container’s Wine session or wait for the current operation.</string>
+    <string name="ui_could_not_change_executable">Could not change the game executable.</string>
     <string name="ui_cache">Cache</string>
     <string name="ui_total">Total</string>
     <string name="ui_clearing">Clearing…</string>
@@ -461,6 +465,10 @@
     <string name="ui_video_memory">Video Memory</string>
     <string name="ui_32_bit_emulator">32-bit Emulator</string>
     <string name="ui_64_bit_emulator">64-bit Emulator</string>
+    <string name="ui_container_default_emulator">Container default (%1$s)</string>
+    <string name="ui_fexcore_version_32">FEXCore version (32-bit)</string>
+    <string name="ui_fexcore_preset_32">FEXCore preset (32-bit)</string>
+    <string name="ui_translator_launch_failed">Could not configure the 64-bit emulator for this Wine prefix. Check the launch log for details.</string>
     <string name="ui_fexcore_version">FEXCore Version</string>
     <string name="ui_force_ssbs">Force SSBS</string>
     <string name="ui_version">%1$s Version</string>

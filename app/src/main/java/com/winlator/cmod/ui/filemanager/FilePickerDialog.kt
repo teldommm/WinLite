@@ -144,6 +144,15 @@ object FilePickerDialog {
         listener: FilePickedListener
     ) = launch(context, title, PickMode.FILE, extensions, startDir, listener)
 
+    fun showExecutable(
+        anchor: View,
+        title: String,
+        startDir: File?,
+        driveC: File,
+        listener: FilePickedListener
+    ) = launch(anchor.context, title, PickMode.FILE, listOf("exe"), startDir, listener, driveC,
+        anchor.rootView.findViewById<ViewGroup>(android.R.id.content))
+
     /** Pick an image (png / jpg / webp / bmp / gif). */
     @JvmStatic
     fun showImage(
@@ -168,14 +177,19 @@ object FilePickerDialog {
         mode: PickMode,
         extensions: List<String>,
         startDir: File?,
-        listener: FilePickedListener
+        listener: FilePickedListener,
+        driveC: File? = null,
+        overlayRoot: ViewGroup? = null
     ) {
         // A Compose LocalContext is often a ContextWrapper around the activity, not the activity.
         val activity: Activity = context.findActivity() ?: return
-        val root = activity.findViewById<ViewGroup>(android.R.id.content)
+        val root = overlayRoot ?: activity.findViewById<ViewGroup>(android.R.id.content)
         if (root.findViewWithTag<View>(VIEW_TAG) != null) return
 
-        val roots = storageRoots(activity)
+        val roots = storageRoots(activity).toMutableList()
+        if (driveC != null && driveC.isDirectory && driveC.canRead()) {
+            roots.add(PickerRoot(uiStr(R.string.ui_drive_c), driveC, requiresStorageAccess = false))
+        }
         val initial = resolveStartDir(startDir, roots)
 
         lateinit var composeView: ComposeView
@@ -229,7 +243,9 @@ object FilePickerDialog {
                                             // The card stays tappable during its exit animation; a second
                                             // tap must not deliver the same pick twice.
                                             if (visibleState.targetState) {
-                                                lastDir = if (picked.isDirectory) picked else picked.parentFile
+                                                if (state.root.requiresStorageAccess) {
+                                                    lastDir = if (picked.isDirectory) picked else picked.parentFile
+                                                }
                                                 dismiss()
                                                 listener.onPicked(picked)
                                             }
@@ -254,7 +270,8 @@ object FilePickerDialog {
             Environment.getExternalStorageDirectory()
         )
         for (candidate in candidates) {
-            if (candidate != null && candidate.isDirectory && candidate.canRead()) return candidate
+            if (candidate != null && candidate.isDirectory && candidate.canRead() &&
+                roots.any { isInside(candidate, it.dir) }) return candidate
         }
         return roots.first().dir
     }
@@ -262,7 +279,7 @@ object FilePickerDialog {
 
 private enum class PickMode { FILE, FOLDER }
 
-private class PickerRoot(val label: String, val dir: File)
+private class PickerRoot(val label: String, val dir: File, val requiresStorageAccess: Boolean = true)
 
 // The app reads storage with plain files, which needs all-files access on Android 11+. The app asks
 // for it at startup, but during the first-run component setup it may not be granted yet — the
@@ -346,7 +363,8 @@ private class FilePickerState(val roots: List<PickerRoot>, start: File) {
     }
 
     fun open(directory: File) {
-        if (directory.isDirectory && directory.canRead()) dir = directory
+        if (directory.isDirectory && directory.canRead() &&
+            (root.requiresStorageAccess || isInside(directory, root.dir))) dir = directory
     }
 
     fun openRoot(target: PickerRoot) {
@@ -355,7 +373,7 @@ private class FilePickerState(val roots: List<PickerRoot>, start: File) {
     }
 }
 
-private data class ListKey(val path: String, val showAll: Boolean)
+private data class ListKey(val path: String, val showAll: Boolean, val root: PickerRoot)
 
 private class PickerEntry(val file: File, val isDirectory: Boolean)
 
@@ -404,7 +422,8 @@ private fun ColumnScope.FilePickerPanel(
         refreshTick++
         onPauseOrDispose { }
     }
-    val hasAccess = remember(refreshTick) { hasStorageAccess() }
+    val externalStorageAccess = remember(refreshTick) { hasStorageAccess() }
+    val hasAccess = !state.root.requiresStorageAccess || externalStorageAccess
 
     ThemedDialogTitle(title, showDivider = false)
 
@@ -457,7 +476,7 @@ private fun ColumnScope.FilePickerPanel(
     // The listing changes with the folder / the "show all" switch / the storage. Going into a folder
     // slides the new list in from the right, going up from the left (a switch or another storage
     // just cross-fades), and the card's height follows instead of jumping.
-    val listKey = ListKey(state.dir.path, state.showAll)
+    val listKey = ListKey(state.dir.path, state.showAll, state.root)
     AnimatedContent(
         targetState = listKey,
         modifier = Modifier.weight(1f, fill = false),
@@ -480,9 +499,10 @@ private fun ColumnScope.FilePickerPanel(
         // Built from the key this slot belongs to, so the outgoing list keeps its own entries.
         val entries = remember(key, extensions, folderMode, refreshTick) {
             listEntries(File(key.path), extensions, key.showAll, folderMode)
+                .filter { key.root.requiresStorageAccess || isInside(it.file, key.root.dir) }
         }
         Box(Modifier.heightIn(min = 160.dp)) {
-            if (!hasAccess) {
+            if (key.root.requiresStorageAccess && !externalStorageAccess) {
                 Column(
                     Modifier.fillMaxWidth().heightIn(min = 160.dp).padding(vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,

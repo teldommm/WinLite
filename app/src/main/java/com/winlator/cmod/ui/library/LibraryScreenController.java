@@ -636,8 +636,8 @@ public class LibraryScreenController {
 
         String path = item.path.replace("\\", "/").trim();
 
-        if (path.startsWith("\"") && path.endsWith("\""))
-            path = path.substring(1, path.length() - 1);
+        int closingQuote = path.startsWith("\"") ? path.indexOf('"', 1) : -1;
+        if (closingQuote > 0) path = path.substring(1, closingQuote);
 
         if (path.startsWith("/")) {
             File f = new File(path);

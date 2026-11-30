@@ -350,6 +350,15 @@ public class Container {
         return this.emulator;
     }
 
+    public static String normalizeEmulator64(String value) {
+        return value != null && EMULATOR64_BOX64EC.equalsIgnoreCase(value.trim())
+                ? EMULATOR64_BOX64EC : DEFAULT_EMULATOR;
+    }
+
+    public String getEmulator64() {
+        return normalizeEmulator64(getExtra(EXTRA_EMULATOR64));
+    }
+
     public File getRootDir() {
         return rootDir;
     }

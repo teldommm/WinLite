@@ -60,6 +60,7 @@ import com.winlator.cmod.contents.ContentProfile
 import com.winlator.cmod.components.ComponentCatalog
 import com.winlator.cmod.components.InstallOutcome
 import com.winlator.cmod.core.BundledComponents
+import com.winlator.cmod.container.Container
 import com.winlator.cmod.core.DefaultVersion
 import com.winlator.cmod.core.GPUInformation
 import com.winlator.cmod.core.ProtonPackageManager
@@ -565,6 +566,11 @@ internal fun SettingMappedChoice(
         onSelectedId(entries.entries.firstOrNull { it.value == selectedLabel }?.key ?: selectedId)
     }
 }
+
+internal val emulator64Labels: Map<String, String> = linkedMapOf(
+    Container.DEFAULT_EMULATOR to Container.DEFAULT_EMULATOR,
+    Container.EMULATOR64_BOX64EC to ("Box64EC " + DefaultVersion.BOX64EC)
+)
 
 @Composable
 internal fun SettingWineRuntimeChoice(

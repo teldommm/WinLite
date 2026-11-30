@@ -788,6 +788,11 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 applyGameRefreshRateUnlock();
                 try {
                     setupXEnvironment();
+                } catch (GuestProgramLauncherComponent.TranslatorSetupException e) {
+                    Log.e("XServerDisplayActivity", "Cannot configure the ARM64EC translator", e);
+                    runOnUiThread(() -> ThemedAlertHost.requiredInfo(
+                            this, getString(R.string.ui_translator_launch_failed), this::exit
+                    ));
                 } catch (IOException e) {
                     Log.e("XServerDisplayActivity", "Cannot load OpenGL driver " + getSelectedOpenGLDriver(), e);
                     runOnUiThread(() -> ThemedAlertHost.requiredInfo(
@@ -1389,11 +1394,11 @@ public class XServerDisplayActivity extends AppCompatActivity {
             envVars.put("WRAPPER_AHB_UBWC", "1");
         }
 
-        com.winlator.cmod.steam.SteamLaunch.apply(this, shortcut, envVars);
         guestProgramLauncherComponent.setEnvVars(envVars);
-        guestProgramLauncherComponent.setTerminationCallback((status) -> runOnUiThread(this::exit));
-
         environment.addComponent(guestProgramLauncherComponent);
+        guestProgramLauncherComponent.prepareX64Translator();
+        com.winlator.cmod.steam.SteamLaunch.apply(this, shortcut, envVars);
+        guestProgramLauncherComponent.setTerminationCallback((status) -> runOnUiThread(this::exit));
 
         File devInputDir = new File(imageFs.getRootDir(), "dev/input");
         if (devInputDir.exists() || devInputDir.mkdirs()) {
@@ -3085,14 +3090,19 @@ public class XServerDisplayActivity extends AppCompatActivity {
             if (shortcut.path.endsWith(".lnk")) {
                 args += "\"" + shortcut.path + "\"" + execArgs;
             } else {
-                String fullPath = shortcut.path.replace("\"", "");
+                int closingQuote = shortcut.path.startsWith("\"") ? shortcut.path.indexOf('"', 1) : -1;
+                String fullPath = closingQuote > 0 ? shortcut.path.substring(1, closingQuote) : shortcut.path.replace("\"", "");
+                if (closingQuote > 0) {
+                    execArgs = shortcut.path.substring(closingQuote + 1) + execArgs;
+                }
                 String exeDir;
                 String filename;
 
                 if (fullPath.contains("\\")) {
                     int lastSlash = fullPath.lastIndexOf("\\");
                     if (lastSlash != -1) {
-                        exeDir = fullPath.substring(0, lastSlash);
+                        int dirEnd = lastSlash == 2 && fullPath.charAt(1) == ':' ? lastSlash + 1 : lastSlash;
+                        exeDir = fullPath.substring(0, dirEnd);
                         filename = fullPath.substring(lastSlash + 1);
                     } else {
                         exeDir = "D:\\";
@@ -3104,7 +3114,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 }
 
                 int dotIndex = filename.lastIndexOf(".");
-                int spaceIndex = (dotIndex != -1) ? filename.indexOf(" ", dotIndex) : -1;
+                int spaceIndex = (closingQuote == -1 && dotIndex != -1) ? filename.indexOf(" ", dotIndex) : -1;
 
                 if (spaceIndex != -1) {
                     execArgs = filename.substring(spaceIndex + 1) + execArgs;

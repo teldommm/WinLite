@@ -302,7 +302,7 @@ public class FileManagerController {
         }
     }
 
-    private String normalizeFilePath(String path) {
+    private static String normalizeFilePath(String path) {
         if (path == null) return "";
         try {
             return new File(path).getCanonicalPath();
@@ -494,7 +494,7 @@ public class FileManagerController {
         }
     }
 
-    private File getRemovableStorageRoot(File file) {
+    private static File getRemovableStorageRoot(File file) {
         if (file == null) return null;
         String path = normalizeFilePath(file.getAbsolutePath());
         if (!path.startsWith("/storage/")) return null;
@@ -508,7 +508,7 @@ public class FileManagerController {
         return root.exists() && root.isDirectory() ? root : null;
     }
 
-    private void setDriveMapping(Container container, String letter, String path) {
+    private static void setDriveMapping(Container container, String letter, String path) {
         StringBuilder rebuilt = new StringBuilder();
         for (String[] drive : container.drivesIterator()) {
             if (drive == null || drive.length < 2 || drive[0] == null || drive[1] == null) continue;
@@ -521,7 +521,7 @@ public class FileManagerController {
         container.saveData();
     }
 
-    private boolean ensureExternalStorageMapped(Container container, File file) {
+    public static boolean ensureExternalStorageMapped(Container container, File file) {
         File volumeRoot = getRemovableStorageRoot(file);
         if (volumeRoot == null) return true;
 

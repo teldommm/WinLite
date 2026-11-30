@@ -191,8 +191,7 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
             fexcoreVersion = shortcut.getExtra("fexcoreVersion", shortcut.container.getFEXCoreVersion());
         }
 
-        Log.d("GuestProgramLauncherComponent", "box64Version in use: " + wowbox64Version);
-        Log.d("GuestProgramLauncherComponent", "fexcoreVersion in use: " + fexcoreVersion);
+        Log.d("GuestProgramLauncherComponent", "Runtime packages: WOWBox64 " + wowbox64Version + ", FEXCore " + fexcoreVersion);
 
         if (!wowbox64Version.equals(container.getExtra("box64Version"))) {
             boolean applied = applyRuntimeContent(
@@ -237,58 +236,82 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
             }
         }
         if (containerDataChanged) container.saveData();
-        configureX64Translator(context, rootDir, system32dir);
     }
 
-    private void configureX64Translator(Context context, File rootDir, File system32dir) {
-        String selection = container.getExtra(Container.EXTRA_EMULATOR64, Container.DEFAULT_EMULATOR);
-        if (shortcut != null) selection = shortcut.getExtra(Container.EXTRA_EMULATOR64, selection);
+    private static final String ARM64EC_TRANSLATOR_KEY = "Software\\Microsoft\\Wow64\\amd64";
+    private static final String BOX64EC_DLL = "box64ec.dll";
+    private static final String FEXCORE_X64_DLL = "libarm64ecfex.dll";
+
+    public static final class TranslatorSetupException extends IOException {
+        private TranslatorSetupException(IOException cause) {
+            super(cause.getMessage(), cause);
+        }
+    }
+
+    public void prepareX64Translator() throws TranslatorSetupException {
+        if (!wineInfo.isArm64EC()) return;
+
+        String savedChoice = container.getExtra(Container.EXTRA_EMULATOR64);
+        if (shortcut != null) {
+            String override = shortcut.getExtra(Container.EXTRA_EMULATOR64).trim();
+            if (!override.isEmpty()) savedChoice = override;
+        }
+        String selection = Container.normalizeEmulator64(savedChoice);
+        String prefixPath = envVars.get("WINEPREFIX");
+        File prefix = new File(prefixPath.isEmpty() ? environment.getImageFs().wineprefix : prefixPath);
+        try {
+            configureX64Translator(prefix, selection, !savedChoice.isEmpty());
+        } catch (IOException e) {
+            throw new TranslatorSetupException(e);
+        }
+    }
+
+    private void configureX64Translator(File prefix, String selection, boolean explicitChoice) throws IOException {
         boolean useBox64EC = Container.EMULATOR64_BOX64EC.equals(selection);
-        File systemReg = new File(rootDir, ImageFs.WINEPREFIX + "/system.reg");
+        File systemReg = new File(prefix, "system.reg");
         if (!systemReg.isFile()) {
-            if (useBox64EC) Log.w("GuestProgramLauncherComponent", "Box64EC requires an initialized Wine prefix");
+            if (useBox64EC) throw new IOException("Box64EC requires an initialized Wine prefix: " + prefix);
             return;
         }
 
-        File box64ec = new File(system32dir, "box64ec.dll");
-        boolean installed = useBox64EC && installBox64EC(context, box64ec);
+        if (useBox64EC) {
+            installBox64EC(environment.getContext(), new File(prefix, "drive_c/windows/system32/" + BOX64EC_DLL));
+        }
+
+        String wanted = useBox64EC ? BOX64EC_DLL : FEXCORE_X64_DLL;
+        String current;
         // Wine uses this entry for x86-64. HODLL is selected separately for 32-bit guests.
-        String key = "Software\\Microsoft\\Wow64\\amd64";
         try (WineRegistryEditor registry = new WineRegistryEditor(systemReg)) {
-            String current = registry.getStringValue(key, null);
-            if (installed && !box64ec.getName().equals(current)) {
-                registry.setStringValue(key, null, box64ec.getName());
-            } else if (!installed && box64ec.getName().equalsIgnoreCase(current)) {
-                registry.setStringValue(key, null, "libarm64ecfex.dll");
+            current = registry.getStringValue(ARM64EC_TRANSLATOR_KEY, null, "");
+            if (!wanted.equalsIgnoreCase(current) &&
+                    (useBox64EC || explicitChoice || current.isEmpty() || BOX64EC_DLL.equalsIgnoreCase(current))) {
+                registry.setStringValue(ARM64EC_TRANSLATOR_KEY, null, wanted);
+            } else {
+                wanted = current;
             }
         }
-        if (installed) {
-            Log.i("GuestProgramLauncherComponent", "Selected x86-64 translator: Box64EC " + DefaultVersion.BOX64EC);
-        } else if (useBox64EC) {
-            Log.w("GuestProgramLauncherComponent", "Box64EC unavailable, falling back to FEXCore");
+        if (!wanted.equalsIgnoreCase(current)) {
+            try (WineRegistryEditor registry = new WineRegistryEditor(systemReg)) {
+                if (!wanted.equalsIgnoreCase(registry.getStringValue(ARM64EC_TRANSLATOR_KEY, null))) {
+                    throw new IOException("Wine registry did not retain the 64-bit translator " + wanted + ": " + systemReg);
+                }
+            }
         }
+        Log.i("GuestProgramLauncherComponent", "Configured x86-64 translator: " + wanted);
     }
 
-    private boolean installBox64EC(Context context, File dll) {
-        if (dll.isFile() && dll.length() > 0) return true;
-
+    private void installBox64EC(Context context, File dll) throws IOException {
         File system32dir = dll.getParentFile();
-        File staged = null;
+        File staged = File.createTempFile("box64ec-", ".tmp", system32dir);
         try {
-            staged = File.createTempFile("box64ec-", ".tmp", system32dir);
-            File target = staged;
             String asset = "wowbox64/box64ec-" + DefaultVersion.BOX64EC + ".tzst";
             if (!TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context, asset, system32dir,
-                    (file, size) -> file.equals(dll) ? target : null) || staged.length() == 0) {
-                return false;
+                    (file, size) -> BOX64EC_DLL.equals(file.getName()) ? staged : null) || staged.length() == 0) {
+                throw new IOException("Could not extract bundled translator " + asset);
             }
-            Files.move(staged.toPath(), dll.toPath(), StandardCopyOption.ATOMIC_MOVE);
-            return true;
-        } catch (IOException e) {
-            Log.w("GuestProgramLauncherComponent", "Unable to install bundled Box64EC", e);
-            return false;
+            Files.move(staged.toPath(), dll.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } finally {
-            if (staged != null) staged.delete();
+            staged.delete();
         }
     }
 
@@ -637,10 +660,10 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         else {
             if (wineInfo.isArm64EC()) {
                 command = winePath + "/" + guestExecutable;
-                if (emulator.toLowerCase().equals("fexcore"))
-                    execEnvVars.put("HODLL", "libwow64fex.dll");
-                else
-                    execEnvVars.put("HODLL", "wowbox64.dll");
+                String x86Translator = Container.DEFAULT_EMULATOR.equalsIgnoreCase(emulator)
+                        ? "libwow64fex.dll" : "wowbox64.dll";
+                execEnvVars.put("HODLL", x86Translator);
+                Log.i("GuestProgramLauncherComponent", "Configured x86 translator: " + x86Translator);
             } else
                 command = imageFs.getBinDir() + "/box64 " + guestExecutable;
         }

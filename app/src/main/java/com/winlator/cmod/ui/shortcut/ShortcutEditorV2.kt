@@ -96,6 +96,10 @@ import com.winlator.cmod.core.StringUtils
 import com.winlator.cmod.fexcore.FEXCorePresetManager
 import com.winlator.cmod.inputcontrols.InputControlsManager
 import com.winlator.cmod.midi.MidiManager
+import com.winlator.cmod.core.ContainerSessionGate
+import com.winlator.cmod.ui.filemanager.FileManagerController
+import com.winlator.cmod.ui.filemanager.FilePickerDialog
+import com.winlator.cmod.ui.library.LibraryScreenController
 import com.winlator.cmod.ui.settings.CpuSelectorRow
 import com.winlator.cmod.ui.settings.DriverOption
 import com.winlator.cmod.ui.settings.DxvkAsyncMode
@@ -108,6 +112,7 @@ import com.winlator.cmod.ui.settings.SettingChoice
 import com.winlator.cmod.ui.settings.SettingDriverChoice
 import com.winlator.cmod.ui.settings.SettingInstallChoice
 import com.winlator.cmod.ui.settings.SettingMappedChoice
+import com.winlator.cmod.ui.settings.emulator64Labels
 import com.winlator.cmod.ui.settings.ResolutionField
 import com.winlator.cmod.ui.settings.SettingText
 import com.winlator.cmod.ui.settings.SettingToggle
@@ -197,6 +202,10 @@ private class ShortcutEditorStateV2(val shortcut: Shortcut) {
     val arm64 = container.getWineVersion().contains("arm64ec", true)
 
     var name by mutableStateOf(com.winlator.cmod.steam.SteamGames.displayName(shortcut))
+    var executablePath by mutableStateOf(shortcut.path.let { command ->
+        if (command.startsWith('"')) command.substring(1).substringBefore('"') else command
+    })
+    val canChangeExecutable = shortcut.getExtra("steamAppId").toIntOrNull() == null
     var saveProfileMode by mutableStateOf(SaveProfiles.getMode(shortcut))
     var screen by mutableStateOf(normalizeResolution(shortcut.getExtra("screenSize", container.getScreenSize())))
     var perfHint by mutableStateOf(shortcut.isPerfHintEnabled())
@@ -253,8 +262,9 @@ private class ShortcutEditorStateV2(val shortcut: Shortcut) {
 
     private val emulatorRaw = StringUtils.parseIdentifier(shortcut.getExtra("emulator", container.getEmulator()))
     var emulator by mutableStateOf(if (!arm64) "Box64" else if (emulatorRaw.equals("FEXCore", true)) "FEXCore" else "WOWBox64")
-    var emulator64 by mutableStateOf(shortcut.getExtra(Container.EXTRA_EMULATOR64,
-        container.getExtra(Container.EXTRA_EMULATOR64, Container.DEFAULT_EMULATOR)))
+    var emulator64Override by mutableStateOf(shortcut.getExtra(Container.EXTRA_EMULATOR64)
+        .takeIf { it.isNotBlank() }?.let(Container::normalizeEmulator64).orEmpty())
+    val emulator64: String get() = emulator64Override.ifBlank { container.emulator64 }
     var fexVersion by mutableStateOf(shortcut.getExtra("fexcoreVersion", container.getFEXCoreVersion().orEmpty()))
     var boxVersion by mutableStateOf(shortcut.getExtra("box64Version", container.getBox64Version().orEmpty()))
     var fexPreset by mutableStateOf(shortcut.getExtra("fexcorePreset", container.getFEXCorePreset()))
@@ -596,6 +606,40 @@ internal fun ShortcutEditorV2(
         activity.startActivity(Intent(activity, XServerDisplayActivity::class.java).putExtra("container_id", state.container.id))
     }
 
+    fun changeExecutable() {
+        val container = state.container
+        val driveC = File(container.rootDir, ".wine/drive_c")
+        val startDir = LibraryScreenController.resolveExeFile(shortcut)?.parentFile
+        FilePickerDialog.showExecutable(dialogView, uiStr(R.string.ui_select_game_executable), startDir, driveC) { file ->
+            if (!file.isFile || !file.canRead() || !file.extension.equals("exe", ignoreCase = true)) {
+                WinToast.show(context, uiStr(R.string.ui_select_game_executable), Toast.LENGTH_SHORT, dialogView)
+                return@showExecutable
+            }
+            if (!ContainerSessionGate.edit(container.id)) {
+                WinToast.show(context, uiStr(R.string.ui_change_executable_busy), Toast.LENGTH_SHORT, dialogView)
+                return@showExecutable
+            }
+            try {
+                state.flushEnvironmentSave()
+                val path = runCatching {
+                    val root = driveC.canonicalFile.toPath()
+                    val target = file.canonicalFile.toPath()
+                    if (target.startsWith(root)) "C:\\" + root.relativize(target).toString().replace('/', '\\')
+                    else file.absolutePath
+                }.getOrNull()
+                if (path == null || !FileManagerController.ensureExternalStorageMapped(container, file) ||
+                    !shortcut.setExecutablePath(path)) {
+                    WinToast.show(context, uiStr(R.string.ui_could_not_change_executable), Toast.LENGTH_LONG, dialogView)
+                } else {
+                    state.executablePath = path
+                    onShortcutsChanged()
+                }
+            } finally {
+                ContainerSessionGate.edited(container.id)
+            }
+        }
+    }
+
     // Switches the game to another container (moves the shortcut; a copy is the Library's Clone).
     fun changeContainer(targetId: Int) {
         val target = containers.firstOrNull { it.id == targetId } ?: return
@@ -695,7 +739,7 @@ internal fun ShortcutEditorV2(
                             ShortcutCategoryV2(
                                 page, state, catalog, screenEntries, graphicsEntries, audioEntries,
                                 wrapperEntries, localeEntries, soundFonts, fexPresets, boxPresets,
-                                profiles, containers, ::environmentLabel, ::changeContainer, ::enterContainer,
+                                profiles, containers, ::environmentLabel, ::changeContainer, ::enterContainer, ::changeExecutable,
                                 ::installRuntime, ::installDriver, context
                             )
                         }
@@ -716,7 +760,7 @@ internal fun ShortcutEditorV2(
                             ShortcutCategoryV2(
                                 page, state, catalog, screenEntries, graphicsEntries, audioEntries,
                                 wrapperEntries, localeEntries, soundFonts, fexPresets, boxPresets,
-                                profiles, containers, ::environmentLabel, ::changeContainer, ::enterContainer,
+                                profiles, containers, ::environmentLabel, ::changeContainer, ::enterContainer, ::changeExecutable,
                                 ::installRuntime, ::installDriver, context
                             )
                         }
@@ -746,13 +790,37 @@ private fun ShortcutCategoryV2(
     environmentLabel: (Container) -> String,
     changeContainer: (Int) -> Unit,
     enterContainer: () -> Unit,
+    changeExecutable: () -> Unit,
     installRuntime: (String, String, (String) -> Unit) -> Unit,
     installDriver: (DriverOption) -> Unit,
     context: Context
 ) {
     when (category) {
         "General" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SettingsCard { SettingText(uiStr(R.string.ui_name), s.name) { s.name = it } }
+            SettingsCard {
+                SettingText(uiStr(R.string.ui_name), s.name) { s.name = it }
+                if (s.canChangeExecutable) {
+                    SettingsDivider()
+                    Row(
+                        Modifier.fillMaxWidth().clickable(onClick = changeExecutable)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(uiStr(R.string.ui_game_executable), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                s.executablePath.ifBlank { uiStr(R.string.ui_select_game_executable) },
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.MiddleEllipsis
+                            )
+                        }
+                        Icon(TablerIcons.FolderOpen, contentDescription = null)
+                    }
+                }
+            }
             SettingsCard {
                 val currentLabel = environmentLabel(s.container)
                 if (containers.size > 1) {
@@ -1051,20 +1119,25 @@ private fun ShortcutCategoryV2(
                         s.emulator = it; s.extra("emulator", if (it == "FEXCore") "FEXCore" else "Box64")
                     }
                     SettingsDivider()
-                    SettingChoice(uiStr(R.string.ui_64_bit_emulator), s.emulator64,
-                        listOf(Container.DEFAULT_EMULATOR, Container.EMULATOR64_BOX64EC)) {
-                        s.emulator64 = it
-                        s.extra(Container.EXTRA_EMULATOR64, it)
+                    val x64Choices = mapOf(
+                        "" to uiStr(R.string.ui_container_default_emulator, emulator64Labels.getValue(s.container.emulator64))
+                    ) + emulator64Labels
+                    SettingMappedChoice(uiStr(R.string.ui_64_bit_emulator), s.emulator64Override, x64Choices) {
+                        s.emulator64Override = it
+                        s.extra(Container.EXTRA_EMULATOR64, it.ifBlank { null })
                     }
-                    catalog?.let { c ->
-                        SettingsDivider()
-                        SettingInstallChoice(uiStr(R.string.ui_fexcore_version), s.fexVersion, c.fex, s.installing, "FEXCore",
-                            { v -> installRuntime("FEXCore", v) { installed -> s.fexVersion = installed; s.extra("fexcoreVersion", installed) } }) {
-                            s.fexVersion = it; s.extra("fexcoreVersion", it)
+                    val fex64 = s.emulator64 == Container.DEFAULT_EMULATOR
+                    RevealSection(visible = fex64 || s.emulator == Container.DEFAULT_EMULATOR) {
+                        catalog?.let { c ->
+                            SettingsDivider()
+                            SettingInstallChoice(uiStr(if (fex64) R.string.ui_fexcore_version else R.string.ui_fexcore_version_32), s.fexVersion, c.fex, s.installing, "FEXCore",
+                                { v -> installRuntime("FEXCore", v) { installed -> s.fexVersion = installed; s.extra("fexcoreVersion", installed) } }) {
+                                s.fexVersion = it; s.extra("fexcoreVersion", it)
+                            }
                         }
+                        SettingsDivider()
+                        SettingMappedChoice(uiStr(if (fex64) R.string.fexcore_preset else R.string.ui_fexcore_preset_32), s.fexPreset, fexPresets) { s.fexPreset = it; s.extra("fexcorePreset", it) }
                     }
-                    SettingsDivider()
-                    SettingMappedChoice(uiStr(R.string.fexcore_preset), s.fexPreset, fexPresets) { s.fexPreset = it; s.extra("fexcorePreset", it) }
                     RevealSection(visible = ForceSsbs.isSupportedWine(s.container.getWineVersion())) {
                         SettingsDivider()
                         SettingToggle(uiStr(R.string.ui_force_ssbs), s.forceSsbs) { s.forceSsbs = it; s.extra("forceSsbs", if (it) "1" else "0") }

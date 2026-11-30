@@ -214,22 +214,22 @@ internal fun LibraryRoot(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            if (grid && selection != null) {
-                var previousLandscape by remember { mutableStateOf(landscape) }
-                val rotationAlpha = remember { Animatable(1f) }
-                LaunchedEffect(landscape) {
-                    if (landscape != previousLandscape) {
-                        previousLandscape = landscape
-                        rotationAlpha.snapTo(.8f)
-                        rotationAlpha.animateTo(1f, tween(180))
-                    }
+            var previousLandscape by remember { mutableStateOf(landscape) }
+            val rotationAlpha = remember { Animatable(1f) }
+            LaunchedEffect(landscape) {
+                if (landscape != previousLandscape) {
+                    previousLandscape = landscape
+                    rotationAlpha.snapTo(.8f)
+                    rotationAlpha.animateTo(1f, tween(180))
                 }
-                val gridModifier = Modifier.weight(1f).graphicsLayer { alpha = rotationAlpha.value }
+            }
+            val gamesModifier = Modifier.weight(1f).graphicsLayer { alpha = rotationAlpha.value }
+            if (grid && selection != null) {
                 if (landscape || visible.size > 1) {
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(172.dp),
                         state = gridState,
-                        modifier = gridModifier,
+                        modifier = gamesModifier,
                         contentPadding = PaddingValues(bottom = bottomPadding),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -239,7 +239,7 @@ internal fun LibraryRoot(
                         }
                     }
                 } else {
-                    Column(gridModifier.verticalScroll(rememberScrollState()).padding(bottom = bottomPadding)) {
+                    Column(gamesModifier.verticalScroll(rememberScrollState()).padding(bottom = bottomPadding)) {
                         LibraryPreviewCard(selection, cb, bannerHeight = 155.dp)
                     }
                 }
@@ -256,7 +256,7 @@ internal fun LibraryRoot(
                         )
                     }
                 } else null
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(gamesModifier, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.weight(if (landscape) .38f else 1f),
