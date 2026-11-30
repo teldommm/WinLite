@@ -460,8 +460,8 @@ private fun PortraitDetail(
                 Box(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(
                         0f to Color.Transparent,
-                        0.25f to background.copy(alpha = 0.40f),
-                        0.70f to background.copy(alpha = 0.62f),
+                        0.25f to background.copy(alpha = 0.58f),
+                        0.70f to background.copy(alpha = 0.76f),
                         1f to background
                     )),
                     contentAlignment = Alignment.Center
@@ -473,7 +473,7 @@ private fun PortraitDetail(
                             .padding(horizontal = 18.dp, vertical = 14.dp),
                         color = MaterialTheme.colorScheme.onBackground,
                         secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        shadow = Shadow(background.copy(alpha = 0.85f), Offset(0f, 2f), 6f)
+                        shadow = Shadow(background.copy(alpha = 0.95f), Offset(0f, 2f), 8f)
                     )
                 }
                 Row(
