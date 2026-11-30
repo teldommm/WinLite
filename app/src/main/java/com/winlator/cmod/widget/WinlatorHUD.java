@@ -67,7 +67,7 @@ public class WinlatorHUD extends View {
 
     private static final int SHOW_DEFAULT = SHOW_FPS | SHOW_GPU_USAGE | SHOW_CPU_USAGE
             | SHOW_POWER | SHOW_RENDERER | SHOW_RAM | SHOW_GPU_NAME | SHOW_CPU_TEMP
-            | SHOW_BATTERY_TEMP | SHOW_CHARGE_STATE | SHOW_FRAME_GRAPH;
+            | SHOW_BATTERY_TEMP | SHOW_CHARGE_STATE | SHOW_FRAME_GRAPH | SHOW_AVG_MS;
 
     private static final int C_BG = Color.argb(180, 0, 0, 0);
     private static final int C_BORDER = Color.argb(128, 0xA0, 0xA0, 0xA0);
