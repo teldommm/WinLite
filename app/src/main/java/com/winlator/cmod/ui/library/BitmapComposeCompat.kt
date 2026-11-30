@@ -69,6 +69,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -110,6 +111,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
@@ -207,24 +209,34 @@ internal fun LibraryRoot(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            if (grid && (landscape || visible.size > 1)) {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(172.dp),
-                    state = gridState,
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(bottom = bottomPadding),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(visible, key = { it.id }) { item ->
-                        GridArtworkCard(item, cb, Modifier.animateItem())
+            if (grid && selection != null) {
+                var previousLandscape by remember { mutableStateOf(landscape) }
+                val rotationAlpha = remember { Animatable(1f) }
+                LaunchedEffect(landscape) {
+                    if (landscape != previousLandscape) {
+                        previousLandscape = landscape
+                        rotationAlpha.snapTo(.8f)
+                        rotationAlpha.animateTo(1f, tween(180))
                     }
                 }
-            } else if (grid && selection != null) {
-                Column(
-                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = bottomPadding)
-                ) {
-                    LibraryPreviewCard(selection, cb, bannerHeight = 155.dp)
+                val gridModifier = Modifier.weight(1f).graphicsLayer { alpha = rotationAlpha.value }
+                if (landscape || visible.size > 1) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(172.dp),
+                        state = gridState,
+                        modifier = gridModifier,
+                        contentPadding = PaddingValues(bottom = bottomPadding),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(visible, key = { it.id }) { item ->
+                            GridArtworkCard(item, cb, Modifier.animateItem())
+                        }
+                    }
+                } else {
+                    Column(gridModifier.verticalScroll(rememberScrollState()).padding(bottom = bottomPadding)) {
+                        LibraryPreviewCard(selection, cb, bannerHeight = 155.dp)
+                    }
                 }
             } else {
                 val selectionPosition = if (landscape && selection != null) {

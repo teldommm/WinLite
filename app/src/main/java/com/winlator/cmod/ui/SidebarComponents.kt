@@ -272,12 +272,13 @@ internal fun SidebarSlider(
 internal fun SidebarMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier.widthIn(min = 160.dp, max = 300.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
-        modifier = Modifier.widthIn(min = 160.dp, max = 300.dp).heightIn(max = 360.dp),
+        modifier = modifier.heightIn(max = 360.dp),
         // Opens just below its anchor with a small gap instead of touching it.
         offset = DpOffset(0.dp, 4.dp),
         shape = sidebarMenuShape(),

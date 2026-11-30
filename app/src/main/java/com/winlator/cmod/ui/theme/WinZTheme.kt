@@ -198,7 +198,7 @@ fun sidebarCardFillColor(): Color {
 fun sidebarRailHighlightColor(): Color = when (WinlatorThemeManager.currentTheme()) {
     WinlatorThemeType.BLACK -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f)
     WinlatorThemeType.WHITE -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
-    WinlatorThemeType.AMOLED -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+    WinlatorThemeType.AMOLED -> MaterialTheme.colorScheme.background
 }
 
 // One border and one divider color for the whole app (borders used to be drawn at nine

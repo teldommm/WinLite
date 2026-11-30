@@ -123,7 +123,6 @@ import com.winlator.cmod.widget.XServerRendererView;
 import com.winlator.cmod.widget.VulkanXServerView;
 import com.winlator.cmod.winhandler.GamepadMode;
 import com.winlator.cmod.winhandler.MouseEventFlags;
-import com.winlator.cmod.winhandler.ProcessInfo;
 import com.winlator.cmod.winhandler.TaskManagerSidebar;
 import com.winlator.cmod.winhandler.WinHandler;
 import com.winlator.cmod.xconnector.UnixSocketConfig;
@@ -1870,33 +1869,16 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 }
 
                 @Override
-                public void onProcessorAffinity(int pid, String name, int affinityMask) {
-                    // Same fallback the old dialog used: Wine's reported affinity mask is
-                    // unreliable after SetProcessAffinityMask, so prefer the Linux /proc read
-                    // whenever it returns something.
-                    String cpuList = new ProcessInfo(pid, name, 0, affinityMask, false).getCPUList();
+                public int getProcessorAffinity(int pid, int reportedMask) {
+                    // Wine can report a stale mask after SetProcessAffinityMask.
                     int linuxMask = ProcessHelper.getProcessAffinityMask(pid);
-                    if (linuxMask != 0) {
-                        cpuList = new ProcessInfo(pid, "", 0, linuxMask, false).getCPUList();
-                    }
+                    return linuxMask != 0 ? linuxMask : reportedMask;
+                }
 
-                    int numProcessors = Runtime.getRuntime().availableProcessors();
-                    List<String> checkedCpus = Arrays.asList(cpuList.split(","));
-                    List<String> entries = new ArrayList<>();
-                    List<Boolean> initiallyChecked = new ArrayList<>();
-                    for (int i = 0; i < numProcessors; i++) {
-                        entries.add("CPU" + i);
-                        initiallyChecked.add(checkedCpus.contains(String.valueOf(i)));
-                    }
-
-                    ThemedAlertHost.multiChoice(XServerDisplayActivity.this, getString(R.string.processor_affinity),
-                            entries, getString(R.string.ok), positions -> {
-                                int mask = 0;
-                                for (int position : positions) mask |= (1 << position);
-                                winHandler.setProcessAffinity(pid, mask);
-                                if (taskManagerSidebar != null) taskManagerSidebar.updateNow();
-                                WinToast.show(XServerDisplayActivity.this, UiStrings.get(R.string.ui_affinity_updated_for, name), Toast.LENGTH_SHORT);
-                            }, initiallyChecked);
+                @Override
+                public void onProcessorAffinityChanged(int pid, int affinityMask) {
+                    winHandler.setProcessAffinity(pid, affinityMask);
+                    if (taskManagerSidebar != null) taskManagerSidebar.updateNow();
                 }
             });
             taskManagerSidebar = new TaskManagerSidebar(this, taskManagerState);

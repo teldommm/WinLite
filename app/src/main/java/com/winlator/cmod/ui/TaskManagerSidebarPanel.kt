@@ -8,8 +8,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -32,22 +36,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.winlator.cmod.R
+import com.winlator.cmod.ui.settings.CpuSelectorChip
 import com.winlator.cmod.ui.theme.controlAccentColor
-import com.winlator.cmod.ui.theme.destructiveColor
 import com.winlator.cmod.ui.theme.sidebarCardFillColor
 import com.winlator.cmod.ui.theme.hairlineColor
 import com.winlator.cmod.ui.theme.TablerIcons
 
 // One process row. rawName is the exact name WinHandler/Windows reports (used for the
-// bring-to-front/kill/affinity calls); displayName additionally carries the " *32" suffix
+// bring-to-front/kill calls); displayName additionally carries the " *32" suffix
 // for WOW64 processes — cosmetic only, never sent back to WinHandler.
 data class ProcessRowData(
     val pid: Int,
@@ -63,7 +65,8 @@ interface TaskManagerCallbacks {
     fun onNewTask()
     fun onBringToFront(pid: Int, name: String)
     fun onEndProcess(pid: Int, name: String)
-    fun onProcessorAffinity(pid: Int, name: String, affinityMask: Int)
+    fun getProcessorAffinity(pid: Int, reportedMask: Int): Int
+    fun onProcessorAffinityChanged(pid: Int, affinityMask: Int)
 }
 
 // Plain observable holder, not a data class — TaskManagerSidebar.java mutates these
@@ -86,6 +89,8 @@ object TaskManagerPanelHost {
 
 @Composable
 private fun TaskManagerPanel(state: TaskManagerPanelState, callbacks: TaskManagerCallbacks) {
+    val processes = state.processes
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -100,10 +105,10 @@ private fun TaskManagerPanel(state: TaskManagerPanelState, callbacks: TaskManage
         }
 
         Spacer(Modifier.height(14.dp))
-        SidebarSectionTitle(uiStr(R.string.ui_processes, state.processes.size))
+        SidebarSectionTitle(uiStr(R.string.ui_processes, processes.size))
         Spacer(Modifier.height(8.dp))
 
-        if (state.processes.isEmpty()) {
+        if (processes.isEmpty()) {
             FadeInOnShow {
                 Box(
                     modifier = Modifier.fillMaxWidth().height(160.dp),
@@ -118,8 +123,8 @@ private fun TaskManagerPanel(state: TaskManagerPanelState, callbacks: TaskManage
             }
         } else {
             // A process that starts while the panel is open unfolds into the list.
-            val seenPids = remember { mutableSetOf<Int>().apply { addAll(state.processes.map { it.pid }) } }
-            state.processes.forEach { row ->
+            val seenPids = remember { processes.mapTo(mutableSetOf()) { it.pid } }
+            processes.forEach { row ->
                 key(row.pid) {
                     val isNew = remember { row.pid !in seenPids }
                     SideEffect { seenPids.add(row.pid) }
@@ -166,7 +171,8 @@ private fun MetricCard(modifier: Modifier, title: String, value: String) {
 
 @Composable
 private fun ProcessRow(row: ProcessRowData, callbacks: TaskManagerCallbacks) {
-    var menuExpanded by remember { mutableStateOf(false) }
+    var menuExpanded by remember(row.rawName) { mutableStateOf(false) }
+    var affinityMask by remember(row.rawName) { mutableStateOf<Int?>(null) }
     val shape = sidebarCardShape()
 
     Row(
@@ -218,37 +224,98 @@ private fun ProcessRow(row: ProcessRowData, callbacks: TaskManagerCallbacks) {
         }
 
         Box {
-            IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(32.dp)) {
+            IconButton(
+                onClick = {
+                    affinityMask = null
+                    menuExpanded = true
+                },
+                modifier = Modifier.size(32.dp)
+            ) {
                 Icon(
                     imageVector = TablerIcons.DotsVertical,
                     contentDescription = uiStr(R.string.ui_more_options),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            SidebarMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                SidebarActionItem(
-                    label = stringResource(R.string.processor_affinity),
-                    leadingIcon = { Icon(TablerIcons.Cpu, null) },
-                    onClick = {
-                        menuExpanded = false
-                        callbacks.onProcessorAffinity(row.pid, row.rawName, row.affinityMask)
+            val mask = affinityMask
+            val cpuCount = remember { Runtime.getRuntime().availableProcessors().coerceIn(1, Int.SIZE_BITS) }
+            val menuWidth = if (mask == null) {
+                Modifier.widthIn(min = 160.dp, max = 300.dp)
+            } else {
+                val columns = cpuCount.coerceAtMost(8)
+                val width = AffinityMenuPadding * 2 + AffinityChipWidth * columns + AffinityChipGap * (columns - 1)
+                // Child widths and gaps round independently to physical pixels.
+                Modifier.width((width + 8.dp).coerceAtLeast(160.dp))
+            }
+            SidebarMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+                modifier = menuWidth
+            ) {
+                if (mask != null) {
+                    ProcessAffinityMenu(mask, cpuCount) { bit ->
+                        val currentMask = affinityMask ?: return@ProcessAffinityMenu
+                        val newMask = currentMask xor bit
+                        if (newMask != 0) {
+                            affinityMask = newMask
+                            callbacks.onProcessorAffinityChanged(row.pid, newMask)
+                        }
                     }
-                )
-                SidebarActionItem(
-                    label = stringResource(R.string.bring_to_front),
-                    leadingIcon = { Icon(TablerIcons.StackFront, null) },
-                    onClick = {
-                        menuExpanded = false
-                        callbacks.onBringToFront(row.pid, row.rawName)
-                    }
-                )
-                SidebarActionItem(
-                    label = stringResource(R.string.end_process),
-                    leadingIcon = { Icon(TablerIcons.X, null) },
-                    onClick = {
-                        menuExpanded = false
-                        callbacks.onEndProcess(row.pid, row.rawName)
-                    }
+                } else {
+                    SidebarActionItem(
+                        label = stringResource(R.string.processor_affinity),
+                        leadingIcon = { Icon(TablerIcons.Cpu, null) },
+                        onClick = { affinityMask = callbacks.getProcessorAffinity(row.pid, row.affinityMask) }
+                    )
+                    SidebarActionItem(
+                        label = stringResource(R.string.bring_to_front),
+                        leadingIcon = { Icon(TablerIcons.StackFront, null) },
+                        onClick = {
+                            menuExpanded = false
+                            callbacks.onBringToFront(row.pid, row.rawName)
+                        }
+                    )
+                    SidebarActionItem(
+                        label = stringResource(R.string.end_process),
+                        leadingIcon = { Icon(TablerIcons.X, null) },
+                        onClick = {
+                            menuExpanded = false
+                            callbacks.onEndProcess(row.pid, row.rawName)
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+private val AffinityMenuPadding = 10.dp
+private val AffinityChipWidth = 44.dp
+private val AffinityChipGap = 4.dp
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ProcessAffinityMenu(mask: Int, cpuCount: Int, onToggle: (Int) -> Unit) {
+    Column(Modifier.padding(horizontal = AffinityMenuPadding, vertical = 2.dp)) {
+        Text(
+            text = stringResource(R.string.processor_affinity),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(2.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(AffinityChipGap),
+            verticalArrangement = Arrangement.spacedBy(AffinityChipGap)
+        ) {
+            repeat(cpuCount) { index ->
+                val bit = 1 shl index
+                CpuSelectorChip(
+                    index = index,
+                    checked = mask and bit != 0,
+                    modifier = Modifier.widthIn(min = AffinityChipWidth),
+                    enabled = mask != bit,
+                    compact = true,
+                    onClick = { onToggle(bit) }
                 )
             }
         }

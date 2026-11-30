@@ -81,7 +81,10 @@ import com.winlator.cmod.ui.theme.hairlineColor
 import com.winlator.cmod.ui.theme.WinZProgressBar
 import com.winlator.cmod.ui.theme.WinZSpinner
 import com.winlator.cmod.ui.theme.TablerIcons
+import com.winlator.cmod.ui.theme.DEFAULT_REVEAL_ROWS
 import com.winlator.cmod.ui.theme.RevealOnEnter
+
+private const val MANAGER_REVEAL_ROWS = 12
 
 private val bundledRuntimeId = "bundled:${ProtonPackageManager.DEFAULT_IDENTIFIER}"
 private val bundledRuntimeName = ProtonPackageManager.getPackage(ProtonPackageManager.DEFAULT_IDENTIFIER)?.title
@@ -218,6 +221,7 @@ internal fun OnboardingComponentsScreen(
     }
     val showBundled = category == "Recommended" || category == "Wine & Proton"
     val showLocalInstallProgress = installing == "local"
+    val revealRows = if (managerMode) MANAGER_REVEAL_ROWS else DEFAULT_REVEAL_ROWS
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (landscape) {
@@ -247,6 +251,7 @@ internal fun OnboardingComponentsScreen(
                 installingProgress,
                 cb,
                 Modifier.weight(1f).fillMaxWidth(),
+                revealRows = revealRows,
                 contentPadding = PaddingValues(start = 22.dp, end = 22.dp, bottom = 12.dp)
             ) {
                 if (showBundled) item(key = "bundled-runtime") {
@@ -325,7 +330,7 @@ internal fun OnboardingComponentsScreen(
                 }
                 if (all.isEmpty()) item(key = "loading") { Box(Modifier.animateItem()) { LoadingCard() } }
                 else itemsIndexed(visible, key = { _, c -> c.id }) { index, component ->
-                    RevealOnEnter(component.id, index, revealed, Modifier.animateItem(fadeInSpec = null)) {
+                    RevealOnEnter(component.id, index, revealed, Modifier.animateItem(fadeInSpec = null), revealRows) {
                         ComponentCard(
                             component,
                             installing == component.id,
@@ -371,6 +376,7 @@ private fun ComponentList(
     installingProgress: Int,
     cb: OnboardingCallbacks,
     modifier: Modifier,
+    revealRows: Int,
     contentPadding: PaddingValues = PaddingValues(bottom = 8.dp),
     header: LazyListScope.() -> Unit = {}
 ) {
@@ -388,7 +394,7 @@ private fun ComponentList(
             }
         }
         else itemsIndexed(list, key = { _, c -> c.id }) { index, component ->
-            RevealOnEnter(component.id, index, revealed, Modifier.animateItem(fadeInSpec = null)) {
+            RevealOnEnter(component.id, index, revealed, Modifier.animateItem(fadeInSpec = null), revealRows) {
                 ComponentCard(
                     component,
                     installing == component.id,

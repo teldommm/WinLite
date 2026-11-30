@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -88,8 +89,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.lazy.itemsIndexed
-import com.winlator.cmod.ui.theme.RevealOnEnter
 
 // Containers list as a MainShell detail entry (replaces ContainersSettingsFragment). The
 // container editor opens as another detail entry on top (onOpenEditor); when it closes and this
@@ -252,16 +251,13 @@ private fun ContainersSettingsScreen(
                 }
             }
         } else {
-            val revealed = remember { HashSet<String>() }
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                itemsIndexed(containers, key = { _, c -> c.id }) { index, container ->
-                    RevealOnEnter(container.id.toString(), index, revealed, Modifier.animateItem(fadeInSpec = null)) {
-                        SettingsContainerCard(container, onEdit, onProperties, onRun, onDuplicate, onRemove)
-                    }
+                items(containers, key = { it.id }) { container ->
+                    SettingsContainerCard(container, onEdit, onProperties, onRun, onDuplicate, onRemove)
                 }
             }
         }

@@ -4,6 +4,8 @@ import com.winlator.cmod.ui.theme.WinZSpinner
 import com.winlator.cmod.ui.uiStr
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import android.content.Context
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
@@ -892,22 +894,44 @@ internal fun CpuSelectorRow(
             horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             items(selected.indices.toList(), key = { it }) { index ->
-                val accent = controlAccentColor()
-                Surface(
-                    onClick = { onToggle(index, !selected[index]) },
-                    shape = WinZShapes.Small,
-                    color = if (selected[index]) accent else Color.Transparent,
-                    contentColor = if (selected[index]) Color.White else MaterialTheme.colorScheme.onSurface,
-                    border = BorderStroke(1.dp, if (selected[index]) accent else MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Text(
-                        "CPU$index",
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-                        color = if (selected[index]) Color.White else MaterialTheme.colorScheme.onSurface,
-                        fontWeight = if (selected[index]) FontWeight.SemiBold else FontWeight.Normal
-                    )
+                CpuSelectorChip(index, selected[index]) {
+                    onToggle(index, !selected[index])
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun CpuSelectorChip(
+    index: Int,
+    checked: Boolean,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    compact: Boolean = false,
+    onClick: () -> Unit
+) {
+    val accent = controlAccentColor()
+    Surface(
+        onClick = onClick,
+        modifier = modifier.semantics { this.selected = checked },
+        enabled = enabled,
+        shape = WinZShapes.Small,
+        color = if (checked) accent else Color.Transparent,
+        contentColor = if (checked) Color.White else MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, if (checked) accent else MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                "CPU$index",
+                modifier = Modifier.padding(
+                    horizontal = if (compact) 2.dp else 11.dp,
+                    vertical = if (compact) 5.dp else 8.dp
+                ),
+                style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.bodyLarge,
+                fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1
+            )
         }
     }
 }
