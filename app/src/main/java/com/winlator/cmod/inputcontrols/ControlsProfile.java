@@ -331,8 +331,11 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
             if (elementJSONObject.has("customColor")) element.setCustomColor(elementJSONObject.getInt("customColor"));
             element.setCustomFillColor(elementJSONObject.optInt("fillColor", 0));
             if (elementJSONObject.has("mouseMoveMode")) element.setMouseMoveMode(elementJSONObject.getBoolean("mouseMoveMode"));
-            element.setSwipeable(elementJSONObject.optBoolean("swipeable", false));
             element.setTouchThrough(elementJSONObject.optBoolean("touchThrough", false));
+            // Older profiles could store both flags. Keep Touch Through where it already took precedence.
+            if (!element.isTouchThroughEnabled()) {
+                element.setSwipeable(elementJSONObject.optBoolean("swipeable", false));
+            }
             element.setDynamicStick(elementJSONObject.optBoolean("dynamicStick", false));
             element.setZoneScale((float) elementJSONObject.optDouble("zoneScale", ControlElement.DEFAULT_ZONE_SCALE));
             element.setFollowSpeed((float) elementJSONObject.optDouble("followSpeed", ControlElement.DEFAULT_FOLLOW_SPEED));

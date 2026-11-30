@@ -256,14 +256,14 @@ internal fun ColumnScope.ControlElementSettingsPanelContent(
                 uiStr(R.string.ui_swipe_between_buttons),
                 model.swipeable,
                 cb::onSwipeableChanged,
-                enabled = !model.showToggleSwitch || !model.touchThrough || model.swipeableBlocked
+                enabled = !model.showToggleSwitch || !model.touchThrough
             )
             RevealSection(visible = model.showToggleSwitch) {
                 SettingSwitchRow(
                     uiStr(R.string.ui_touch_through),
                     model.touchThrough,
                     cb::onTouchThroughChanged,
-                    enabled = !model.swipeableBlocked || model.touchThrough
+                    enabled = !model.swipeable && (!model.swipeableBlocked || model.touchThrough)
                 )
                 if (model.swipeableBlocked) {
                     Text(

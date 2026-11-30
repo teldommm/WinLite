@@ -135,12 +135,9 @@ public class ControlElement {
     private boolean anchorActive = false;
     private float anchorX, anchorY;
 
-    // Follow tuning. followSpeed 0..1 (per element, shown as 0–100%) sets both:
-    //  - slack: how far past the stick's radius the finger may go before the stick starts to
-    //    move (1.6× radius at 0 … 1.15× at 1). Output is already maxed at the rim, so the slack
-    //    only absorbs overshoot; it doesn't cost any control.
-    //  - smoothing: the stick glides towards its target with a time-based exponential ease
-    //    (time constant 160 ms at 0 … 40 ms at 1), independent of the touch sample rate.
+    // At 0%, the base stays at the touch-down position. Above 0%, the finger can move
+    // past the rim before the base follows with time-based exponential smoothing.
+    // Below 50%, a speed limit in stick radii per second slows down the base.
     public static final float DEFAULT_FOLLOW_SPEED = 0.5f;
     private float followSpeed = DEFAULT_FOLLOW_SPEED;
     private float anchorTargetX, anchorTargetY;
@@ -336,6 +333,11 @@ public class ControlElement {
     private void updateDynamicAnchor(float fx, float fy, float radius) {
         lastFingerX = fx;
         lastFingerY = fy;
+        if (followSpeed == 0f) {
+            if (!anchorActive) moveAnchorTo(fx, fy);
+            return;
+        }
+
         long now = System.nanoTime();
         if (!anchorActive) {
             Rect box = getBoundingBox();
@@ -363,8 +365,21 @@ public class ControlElement {
         lastAnchorNanos = now;
         float tauMs = 160f - 120f * followSpeed;
         float alpha = 1f - (float) Math.exp(-dtMs / tauMs);
-        anchorX += (anchorTargetX - anchorX) * alpha;
-        anchorY += (anchorTargetY - anchorY) * alpha;
+        float remainingX = anchorTargetX - anchorX;
+        float remainingY = anchorTargetY - anchorY;
+        if (followSpeed < DEFAULT_FOLLOW_SPEED) {
+            float radiiPerSecond = 0.5f * Math.min(followSpeed / 0.10f, 1f)
+                    + Mathf.clamp((followSpeed - 0.10f) / 0.15f, 0f, 1f);
+            float maxStep = radius * radiiPerSecond * dtMs / 1000f;
+            float step = (float) Math.hypot(remainingX, remainingY) * alpha;
+            if (step > maxStep) {
+                // Fade the limit out between 25% and the default speed of 50%.
+                float blend = Math.max(0f, (followSpeed - 0.25f) / 0.25f);
+                alpha *= (maxStep + (step - maxStep) * blend) / step;
+            }
+        }
+        anchorX += remainingX * alpha;
+        anchorY += remainingY * alpha;
 
         if (Math.hypot(anchorTargetX - anchorX, anchorTargetY - anchorY) > 0.5f) {
             if (!anchorTickScheduled) {
@@ -388,6 +403,7 @@ public class ControlElement {
 
     public void setSwipeable(boolean swipeable) {
         this.swipeable = swipeable;
+        if (swipeable) touchThrough = false;
     }
 
     public boolean isTouchThrough() {
@@ -396,6 +412,7 @@ public class ControlElement {
 
     public void setTouchThrough(boolean enabled) {
         touchThrough = enabled;
+        if (enabled) swipeable = false;
     }
 
     public boolean isTouchThroughEnabled() {
