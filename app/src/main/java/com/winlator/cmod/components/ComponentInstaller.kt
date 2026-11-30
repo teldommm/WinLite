@@ -2,12 +2,12 @@ package com.winlator.cmod.components
 
 import android.content.Context
 import android.util.Log
-import com.winlator.cmod.components.offline.OfflineTools
 import com.winlator.cmod.components.offline.RegValue
 import com.winlator.cmod.components.offline.WineRegistryFile
 import com.winlator.cmod.container.Container
 import com.winlator.cmod.core.ContainerSessionGate
 import java.io.File
+import java.nio.file.Files
 
 /**
  * Installs and removes the local Windows components in a container's prefix. Installation copies
@@ -42,32 +42,45 @@ object ComponentInstaller {
         val wine = File(container.rootDir, ".wine")
         if (!wine.isDirectory) return "noprefix"
         if (!ContainerSessionGate.edit(container.id)) return "session"
+        var staging: File? = null
         try {
             if (!LocalComponents.ensureReady(context)) return "bundle"
-            val src = LocalComponents.componentDir(context, component.id) ?: return "missing:${component.id}"
+            val entry = LocalComponents.list(context).firstOrNull { it.id == component.id }
+                ?: return "missing:${component.id}"
+            if (entry.legacyAsset != null) {
+                staging = Files.createTempDirectory(context.cacheDir.toPath(), "wincomponents-").toFile()
+            }
 
             onStage("files")
+            val files = LocalComponents.files(context, entry, staging)
+            val reinstalling = ComponentUndo.journalsFor(container.rootDir, component.id).isNotEmpty()
             val journal = ComponentUndo.open(container.rootDir, component.id)
             try {
-                // The bundle layout mirrors the target: system32/... -> drive_c/windows/system32/...
                 val windows = File(wine, "drive_c/windows")
-                val files = OfflineTools.walkFiles(src)
                 var done = 0
-                val base = src.path + File.separator
-                for (file in files) {
-                    val rel = file.path.substring(base.length).replace(File.separatorChar, '/')
+                for ((rel, file) in files) {
                     journal.placeSingle(file, windows, rel)
                     done++
-                    onProgress(0.7f * done / files.size.coerceAtLeast(1))
+                    onProgress(0.7f * done / files.size)
                 }
 
                 // Inside the journal, so removing the component restores the overrides too.
                 onStage("registry")
-                if (component.overrides.isNotEmpty()) {
+                if (entry.overrides.isNotEmpty()) {
                     val user = WineRegistryFile(File(wine, "user.reg"))
-                    for (name in component.overrides) user.apply(RegValue("HKCU", DLL_OVERRIDES, name, "sz", TYPE_NATIVE))
+                    for (name in entry.overrides) {
+                        user.apply(RegValue("HKCU", DLL_OVERRIDES, name, "sz", TYPE_NATIVE))
+                        journal.claimRegistry("HKCU", DLL_OVERRIDES, name)
+                    }
                     user.save()
                 }
+            } catch (e: Exception) {
+                journal.close()
+                if (!reinstalling) {
+                    runCatching { ComponentUndo.revert(container.rootDir, component.id) }
+                        .onFailure { e.addSuppressed(it) }
+                }
+                throw e
             } finally {
                 journal.close()
             }
@@ -79,7 +92,11 @@ object ComponentInstaller {
             Log.e(TAG, "install ${component.id}", e)
             return e.message ?: e.javaClass.simpleName
         } finally {
-            ContainerSessionGate.edited(container.id)
+            try {
+                staging?.deleteRecursively()
+            } finally {
+                ContainerSessionGate.edited(container.id)
+            }
         }
     }
 

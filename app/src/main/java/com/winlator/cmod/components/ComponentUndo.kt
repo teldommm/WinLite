@@ -2,6 +2,7 @@ package com.winlator.cmod.components
 
 import android.util.Log
 import com.winlator.cmod.components.offline.OfflineTools
+import com.winlator.cmod.components.offline.PrefixPlacer
 import com.winlator.cmod.components.offline.WineRegistryFile
 import org.json.JSONArray
 import org.json.JSONObject
@@ -65,6 +66,7 @@ object ComponentUndo {
         private val before: RegState? = RegState.read(wine)
         // The files written while open, whose size and time are noted at close.
         private val touched = HashSet<String>()
+        private val claimedRegistry = HashSet<String>()
         private var closed = false
 
         internal fun obj(key: String): JSONObject = json.optJSONObject(key) ?: JSONObject().also { json.put(key, it) }
@@ -103,22 +105,22 @@ object ComponentUndo {
 
         /** Places one bundle file ([rel] under [prefix], the windows folder), journaled. */
         fun placeSingle(file: File, prefix: File, rel: String) {
-            val target = try {
-                com.winlator.cmod.components.offline.PrefixPlacer.resolve(prefix, rel)
-            } catch (e: Exception) {
-                File(prefix, rel)
-            }
+            val target = PrefixPlacer.resolve(prefix, rel)
             val fresh = beforeWrite(target)
-            val placed = try {
-                com.winlator.cmod.components.offline.PrefixPlacer.placeOne(file, prefix, rel)
+            try {
+                // Keep the journal entry even for identical bytes: another component may own them.
+                PrefixPlacer.placeOne(file, prefix, rel)
             } catch (e: Exception) {
-                Log.w(TAG, "place $rel", e)
-                false
+                if (fresh) forget(target)
+                throw e
             }
-            if (!placed && fresh) forget(target)
         }
 
-        /** Undoes [beforeWrite] for a write that did not happen (the same file was already there). */
+        fun claimRegistry(hive: String, key: String, name: String) {
+            claimedRegistry += ident(hive, key, name)
+        }
+
+        /** Undoes [beforeWrite] for a write that failed. */
         internal fun forget(target: File) {
             val rel = relOf(target) ?: return
             touched -= rel
@@ -158,7 +160,7 @@ object ComponentUndo {
             val registry = obj("registry")
             for ((id, v) in after.values) {
                 val was = before.values[id]?.get(3)
-                if (was == v[3]) continue
+                if (was == v[3] && id !in claimedRegistry) continue
                 note(registry, id, v[0], v[1], v[2], was, v[3])
             }
             for ((id, v) in before.values) {
