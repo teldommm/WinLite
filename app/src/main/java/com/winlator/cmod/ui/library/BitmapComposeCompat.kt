@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
@@ -84,6 +85,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.winlator.cmod.ui.KeepLandscapeChromeHidden
 import com.winlator.cmod.ui.ShellChrome
 import com.winlator.cmod.ui.shell.LandscapeStatusCluster
@@ -269,6 +271,7 @@ internal fun LibraryRoot(
                                 showPlay = !landscape,
                                 selected = landscape && item.id == selection?.id,
                                 index = index,
+                                hasNextRow = index < visible.lastIndex,
                                 selectionPosition = selectionPosition,
                                 onClick = {
                                     if (landscape) cb.onPreviewSelected(item.shortcutPath)
@@ -566,6 +569,7 @@ private fun CompactArtworkCard(
     showPlay: Boolean,
     selected: Boolean,
     index: Int,
+    hasNextRow: Boolean,
     selectionPosition: State<Float>?,
     onClick: () -> Unit
 ) {
@@ -573,13 +577,14 @@ private fun CompactArtworkCard(
     val outline = hairlineColor()
     val selectionDecoration = if (selectionPosition != null) {
         Modifier.libraryRowSelection(
-            index, selectionPosition, colors.surfaceVariant,
+            index, hasNextRow, selectionPosition, colors.surface, colors.surfaceVariant,
             outline, colors.primary.copy(alpha = .55f)
         )
     } else Modifier
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .then(selectionDecoration)
             .clip(WinZShapes.Medium)
             .semantics { this.selected = selected }
             .combinedClickable(
@@ -587,13 +592,12 @@ private fun CompactArtworkCard(
                 onLongClick = { cb.onAction(item.shortcutPath, LibraryComposeHost.ACTION_SETTINGS) }
             ),
         shape = WinZShapes.Medium,
-        color = colors.surface,
+        color = if (selectionPosition == null) colors.surface else Color.Transparent,
         contentColor = colors.onSurface,
         border = if (selectionPosition == null) BorderStroke(1.dp, outline) else null
     ) {
         Row(
             Modifier.fillMaxWidth().height(LibraryRowHeight)
-                .then(selectionDecoration)
                 .padding(start = 14.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -602,18 +606,20 @@ private fun CompactArtworkCard(
                 Modifier.size(68.dp).clip(WinZShapes.Small)
             )
             Spacer(Modifier.width(13.dp))
-            LibraryGameLabels(item, Modifier.weight(1f))
+            LibraryGameLabels(item, Modifier.weight(1f), listRow = true)
             if (showPlay) PlayCompat(item, cb)
             MenuButtonCompat(item, cb)
         }
     }
 }
 
-// Paint the moving highlight in row coordinates so it follows scroll and only visible rows draw.
+// Each row draws its slice of the moving highlight behind its content, including the gap below it.
 private fun Modifier.libraryRowSelection(
     index: Int,
+    hasNextRow: Boolean,
     position: State<Float>,
-    fill: Color,
+    cardFill: Color,
+    selectedFill: Color,
     outline: Color,
     selectedOutline: Color
 ): Modifier = drawBehind {
@@ -622,13 +628,18 @@ private fun Modifier.libraryRowSelection(
     val inset = Offset(stroke / 2f, stroke / 2f)
     val borderSize = Size(size.width - stroke, size.height - stroke)
     val borderRadius = CornerRadius((radius - stroke / 2f).coerceAtLeast(0f))
+    drawRoundRect(cardFill, cornerRadius = CornerRadius(radius))
     drawRoundRect(outline, inset, borderSize, borderRadius, style = Stroke(stroke))
 
-    val top = (position.value - index) * (size.height + LibraryRowSpacing.roundToPx())
-    if (top > -size.height && top < size.height) {
-        val offset = Offset(0f, top)
-        drawRoundRect(fill, offset, size, CornerRadius(radius))
-        drawRoundRect(selectedOutline, offset + inset, borderSize, borderRadius, style = Stroke(stroke))
+    val rowSpacing = LibraryRowSpacing.roundToPx()
+    val sliceBottom = size.height + if (hasNextRow) rowSpacing else 0
+    val top = (position.value - index) * (size.height + rowSpacing)
+    if (top > -size.height && top < sliceBottom) {
+        clipRect(bottom = sliceBottom) {
+            val offset = Offset(0f, top)
+            drawRoundRect(selectedFill, offset, size, CornerRadius(radius))
+            drawRoundRect(selectedOutline, offset + inset, borderSize, borderRadius, style = Stroke(stroke))
+        }
     }
 }
 
@@ -727,18 +738,30 @@ private fun LibraryPreviewCard(item: LibraryItem, cb: LibraryCallbacks, bannerHe
 }
 
 @Composable
-private fun LibraryGameLabels(item: LibraryItem, modifier: Modifier, large: Boolean = false) {
+private fun LibraryGameLabels(
+    item: LibraryItem,
+    modifier: Modifier,
+    large: Boolean = false,
+    listRow: Boolean = false
+) {
+    val typography = MaterialTheme.typography
+    val titleStyle = when {
+        large -> typography.titleLarge
+        listRow -> typography.titleSmall.copy(fontSize = 16.sp)
+        else -> typography.titleSmall
+    }
+    val subtitleStyle = if (listRow) typography.bodySmall.copy(fontSize = 13.sp) else typography.bodySmall
     Column(modifier = modifier) {
         Text(
             item.name,
-            style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleSmall,
+            style = titleStyle,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         if (large) Spacer(Modifier.height(4.dp))
         Text(
             item.containerName,
-            style = MaterialTheme.typography.bodySmall,
+            style = subtitleStyle,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
