@@ -1,5 +1,6 @@
 package com.winlator.cmod.steam
 
+import com.winlator.cmod.ui.theme.ThemedDialogDismissActions
 import com.winlator.cmod.ui.theme.ThemedDialogMessage
 import com.winlator.cmod.ui.theme.ThemedDialogScrollBody
 import android.os.Bundle
@@ -15,7 +16,6 @@ import com.winlator.cmod.R
 import com.winlator.cmod.ui.filemanager.FilePickerDialog
 import com.winlator.cmod.ui.theme.RevealSection
 import com.winlator.cmod.ui.theme.TablerIcons
-import com.winlator.cmod.ui.theme.ThemedDialogTitle
 import com.winlator.cmod.ui.uiStr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -29,19 +29,39 @@ class StoreSettingsActivity : ImmersiveSteamActivity() {
             var error by remember { mutableStateOf("") }
             var tier by remember { mutableIntStateOf(SteamDownloadSettings.tier(this)) }
             var speedMenu by remember { mutableStateOf(false) }
-            var showFolder by remember { mutableStateOf(false) }
             var help by remember { mutableStateOf("") }
             val scope = rememberCoroutineScope()
             val activity = this@StoreSettingsActivity
             var folder by remember { mutableStateOf(SteamStorage.root(activity).path) }
-            fun updateFolder(directory: File?) {
+            var updatingFolder by remember { mutableStateOf(false) }
+            fun updateFolder(directory: File) {
+                if (updatingFolder) return
+                updatingFolder = true
                 scope.launch {
-                    val result = withContext(Dispatchers.IO) {
-                        runCatching { SteamStorage.setRoot(activity, directory) }
+                    try {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching { SteamStorage.setRoot(activity, directory) }
+                        }
+                        error = result.exceptionOrNull()?.message.orEmpty()
+                        folder = SteamStorage.root(activity).path
+                    } finally {
+                        updatingFolder = false
                     }
-                    error = result.exceptionOrNull()?.message.orEmpty()
-                    folder = SteamStorage.root(activity).path
                 }
+            }
+            fun chooseDownloadFolder() {
+                val blocked = runCatching { SteamStorage.checkRootChangeAllowed() }.exceptionOrNull()
+                if (blocked != null) {
+                    error = blocked.message.orEmpty()
+                    return
+                }
+                // Select the parent because SteamStorage creates the WinLiteSteam subfolder.
+                val start = File(folder).let { if (it.name == "WinLiteSteam") it.parentFile else it }
+                FilePickerDialog.showFolder(
+                    activity,
+                    uiStr(R.string.steam_store_location),
+                    FilePickerDialog.nearestDir(start?.path)
+                ) { updateFolder(it) }
             }
             fun speedLabel(index: Int) = uiStr(when (index) { 0 -> R.string.steam_ui_slow; 3 -> R.string.steam_ui_blazing; else -> R.string.steam_ui_fast })
             val enabled = SteamSettings.enabled(this@StoreSettingsActivity)
@@ -69,7 +89,13 @@ class StoreSettingsActivity : ImmersiveSteamActivity() {
                                 }
                             }
                             SteamDivider()
-                            SteamRow(TablerIcons.FolderOpen, uiStr(R.string.steam_store_location), folder, onClick = { showFolder = true })
+                            SteamRow(
+                                TablerIcons.FolderOpen,
+                                uiStr(R.string.steam_store_location),
+                                folder,
+                                enabled = !updatingFolder,
+                                onClick = ::chooseDownloadFolder
+                            )
                         }
                         StoreSection {
                             Box {
@@ -87,28 +113,7 @@ class StoreSettingsActivity : ImmersiveSteamActivity() {
             if (help.isNotBlank()) SteamDialog(onDismissRequest = { help = "" }, cardWidth = 300.dp) {
                 ThemedDialogScrollBody { ThemedDialogMessage(help) }
                 Spacer(Modifier.height(12.dp))
-                SteamDialogButtons(single = true) { button -> SteamPrimaryButton(uiStr(R.string.ui_close), button) { help = "" } }
-            }
-            if (showFolder) SteamDialog(onDismissRequest = { showFolder = false }) {
-                ThemedDialogTitle(uiStr(R.string.steam_store_location))
-                Text(folder, style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.height(12.dp))
-                Text(uiStr(R.string.steam_folder_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(12.dp))
-                val canChangeFolder = !SteamSession.downloading && !SteamSession.gameActive && SteamSession.installRequestId == 0
-                SteamDialogButtons { button ->
-                    SteamSecondaryButton(uiStr(R.string.steam_default_folder), button, enabled = canChangeFolder) {
-                        showFolder = false
-                        updateFolder(null)
-                    }
-                    SteamPrimaryButton(uiStr(R.string.steam_choose_folder), button, enabled = canChangeFolder) {
-                        showFolder = false
-                        // SteamStorage adds WinLiteSteam to the selected folder.
-                        val start = File(folder).takeIf { it.name == "WinLiteSteam" }?.parentFile
-                        FilePickerDialog.showFolder(activity, uiStr(R.string.steam_store_location),
-                            FilePickerDialog.nearestDir(start?.path)) { updateFolder(it) }
-                    }
-                }
+                ThemedDialogDismissActions(onDismiss = { help = "" })
             }
         } }
     }

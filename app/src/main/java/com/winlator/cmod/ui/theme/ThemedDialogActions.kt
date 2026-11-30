@@ -23,6 +23,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.winlator.cmod.R
+import com.winlator.cmod.ui.uiStr
 
 internal enum class DialogButtonTone { Neutral, Accent, Destructive }
 
@@ -81,6 +83,14 @@ internal fun ThemedDialogActionRow(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun ThemedDialogDismissActions(onDismiss: () -> Unit, enabled: Boolean = true) {
+    ThemedDialogActionRow { button ->
+        ThemedDialogButton(uiStr(R.string.cancel), button, enabled = enabled, onClick = onDismiss)
+        ThemedDialogButton(uiStr(R.string.ui_done), button, DialogButtonTone.Accent, enabled = enabled, onClick = onDismiss)
     }
 }
 

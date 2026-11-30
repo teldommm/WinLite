@@ -4,6 +4,7 @@ import com.winlator.cmod.ui.theme.DialogButtonTone
 import com.winlator.cmod.ui.theme.TablerIcons
 import com.winlator.cmod.ui.theme.ThemedDialogButton
 import com.winlator.cmod.ui.theme.ThemedDialogActionRow
+import com.winlator.cmod.ui.theme.ThemedDialogDismissActions
 import com.winlator.cmod.ui.theme.ThemedDialogMessage
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
@@ -121,10 +122,14 @@ object ThemedAlertHost {
     private fun showInfo(activity: AppCompatActivity, title: String?, message: String, onConfirm: Runnable?) {
         showOverlay(activity, 300.dp, dismissible = onConfirm == null) { dismiss ->
             DialogBody(title, message)
-            ThemedDialogActionRow(single = true) { button ->
-                ThemedDialogButton(stringResource(R.string.ok), button, DialogButtonTone.Accent) {
-                    dismiss()
-                    onConfirm?.run()
+            if (onConfirm == null) {
+                ThemedDialogDismissActions(onDismiss = dismiss)
+            } else {
+                ThemedDialogActionRow(single = true) { button ->
+                    ThemedDialogButton(stringResource(R.string.ok), button, DialogButtonTone.Accent) {
+                        dismiss()
+                        onConfirm.run()
+                    }
                 }
             }
         }

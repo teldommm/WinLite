@@ -1,7 +1,6 @@
 package com.winlator.cmod.ui
 
-import com.winlator.cmod.ui.theme.ThemedDialogActionRow
-import com.winlator.cmod.ui.theme.ThemedDialogButton
+import com.winlator.cmod.ui.theme.ThemedDialogDismissActions
 import com.winlator.cmod.ui.theme.ThemedDialogScrollBody
 import com.winlator.cmod.ui.theme.ThemedDialogSurface
 import com.winlator.cmod.ui.theme.ThemedDialogTitle
@@ -195,9 +194,7 @@ private fun AboutDialogContent(onDismiss: () -> Unit) {
 
         }
         Spacer(Modifier.height(16.dp))
-        ThemedDialogActionRow(single = true) { button ->
-            ThemedDialogButton(stringResource(R.string.ui_close), button, onClick = onDismiss)
-        }
+        ThemedDialogDismissActions(onDismiss = onDismiss)
     }
 }
 

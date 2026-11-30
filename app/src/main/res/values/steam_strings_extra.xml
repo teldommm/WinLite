@@ -6,7 +6,6 @@
     <string name="steam_chat_message">Message</string>
     <string name="steam_chat_send">Send</string>
     <string name="steam_chat_you">You</string>
-    <string name="steam_choose_folder">Choose folder</string>
     <string name="steam_cloud_already_updated">Saves are already up to date</string>
     <string name="steam_cloud_apply_download">Download and apply</string>
     <string name="steam_cloud_backup">Local backup</string>
@@ -33,13 +32,11 @@
     <string name="steam_cloud_transfer_done">Transfer completed</string>
     <string name="steam_cloud_upload_action">Upload local save</string>
     <string name="steam_cloud_use_remote">Use Steam Cloud</string>
-    <string name="steam_default_folder">Use default</string>
     <string name="steam_download_cancel_confirm">Delete all partially downloaded game files? This cannot be undone.</string>
     <string name="steam_download_cancel_delete">Cancel and delete</string>
     <string name="steam_download_estimating">Estimating…</string>
     <string name="steam_download_timing">%1$s MiB/s · Remaining: %2$s</string>
     <string name="steam_download_verifying">Verifying files…</string>
-    <string name="steam_folder_help">Applies to new downloads. Existing games and paused downloads keep their original folder. A WinLiteSteam subfolder is created.</string>
     <string name="steam_folder_unavailable">Choose a writable local folder. Cloud/document providers are not executable filesystem paths.</string>
     <string name="steam_friend_ingame">In game</string>
     <string name="steam_friends">Friends</string>

@@ -3,6 +3,7 @@ package com.winlator.cmod.ui.settings
 import androidx.compose.ui.text.style.TextAlign
 import com.winlator.cmod.ui.theme.ThemedDialogMessage
 import com.winlator.cmod.ui.theme.ThemedDialogActionRow
+import com.winlator.cmod.ui.theme.ThemedDialogDismissActions
 import com.winlator.cmod.R
 import com.winlator.cmod.ui.uiStr
 import com.winlator.cmod.ui.theme.DialogScrimColor
@@ -278,13 +279,7 @@ private fun ColumnScope.PresetEditorScreen(
                 ThemedDialogMessage(message)
             }
             Spacer(Modifier.height(18.dp))
-            ThemedDialogActionRow(single = true) { button ->
-                Button(
-                    modifier = button,
-                    onClick = { helpText = null },
-                    colors = ButtonDefaults.buttonColors(containerColor = controlAccentColor(), contentColor = Color.White)
-                ) { Text("OK") }
-            }
+            ThemedDialogDismissActions(onDismiss = { helpText = null })
         }
     }
 }
