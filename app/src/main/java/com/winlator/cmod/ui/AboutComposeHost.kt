@@ -2,6 +2,9 @@ package com.winlator.cmod.ui
 
 import com.winlator.cmod.ui.theme.ThemedDialogActionRow
 import com.winlator.cmod.ui.theme.ThemedDialogButton
+import com.winlator.cmod.ui.theme.ThemedDialogScrollBody
+import com.winlator.cmod.ui.theme.ThemedDialogSurface
+import com.winlator.cmod.ui.theme.ThemedDialogTitle
 import com.winlator.cmod.ui.theme.DialogScrimColor
 import com.winlator.cmod.ui.theme.WinZMotion
 import androidx.activity.compose.BackHandler
@@ -17,26 +20,20 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,8 +60,6 @@ import com.winlator.cmod.MainActivity
 import com.winlator.cmod.R
 import com.winlator.cmod.ui.theme.WinZOverlayTheme
 import com.winlator.cmod.ui.theme.controlAccentColor
-import com.winlator.cmod.ui.theme.WinZShapes
-import com.winlator.cmod.ui.theme.hairlineColor
 import com.winlator.cmod.ui.theme.dividerColor
 
 // Native bridge so any Java call site (nav-drawer "About" item, Settings row) shows
@@ -141,34 +136,30 @@ private fun AboutDialogContent(onDismiss: () -> Unit) {
             ""
         }
     }
-    Surface(
-        modifier = Modifier.widthIn(max = 340.dp),
-        shape = WinZShapes.Large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, hairlineColor())
-    ) {
-        Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState())) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Winlator CMOD", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(linkText("winlator.org" to "https://www.winlator.org"))
-                    Text(
-                        "${stringResource(R.string.version)} $versionName",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                val appIcon = remember {
-                    val drawable = ContextCompat.getDrawable(context, R.mipmap.ic_launcher)
-                    val size = 108
-                    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-                    val canvas = Canvas(bitmap)
-                    drawable?.setBounds(0, 0, size, size)
-                    drawable?.draw(canvas)
-                    bitmap.asImageBitmap()
-                }
+    val appIcon = remember(context) {
+        val drawable = ContextCompat.getDrawable(context, R.mipmap.ic_launcher)
+        val size = 108
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        drawable?.setBounds(0, 0, size, size)
+        drawable?.draw(canvas)
+        bitmap.asImageBitmap()
+    }
+    ThemedDialogSurface(cardWidth = 340.dp) {
+        ThemedDialogScrollBody {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Image(appIcon, null, Modifier.size(56.dp))
+                Spacer(Modifier.height(8.dp))
+                ThemedDialogTitle("Winlator CMOD", showDivider = false)
+                Text(linkText("winlator.org" to "https://www.winlator.org"))
+                Text(
+                    "${stringResource(R.string.version)} $versionName",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             HorizontalDivider(Modifier.padding(vertical = 14.dp), color = dividerColor())
@@ -202,10 +193,10 @@ private fun AboutDialogContent(onDismiss: () -> Unit) {
             Spacer(Modifier.height(6.dp))
             Text(linkText("longjunyu2's ", "(GLIBC Fork)" to "https://github.com/longjunyu2/winlator/tree/use-glibc-instead-of-proot"))
 
-            Spacer(Modifier.height(16.dp))
-            ThemedDialogActionRow(single = true) { button ->
-                ThemedDialogButton(stringResource(R.string.ui_close), button, onClick = onDismiss)
-            }
+        }
+        Spacer(Modifier.height(16.dp))
+        ThemedDialogActionRow(single = true) { button ->
+            ThemedDialogButton(stringResource(R.string.ui_close), button, onClick = onDismiss)
         }
     }
 }
