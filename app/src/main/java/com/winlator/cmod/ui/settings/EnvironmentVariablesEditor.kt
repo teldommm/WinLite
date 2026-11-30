@@ -3,6 +3,7 @@ package com.winlator.cmod.ui.settings
 import com.winlator.cmod.ui.theme.WinZMotion
 import com.winlator.cmod.ui.theme.accentCheckboxColors
 import com.winlator.cmod.R
+import com.winlator.cmod.core.EnvVars
 import com.winlator.cmod.ui.uiStr
 import com.winlator.cmod.ui.theme.ThemedDialogScrollBody
 import com.winlator.cmod.ui.theme.ThemedDialogTitle
@@ -50,8 +51,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.key
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -86,6 +85,7 @@ val knownEnvironmentVariables = listOf(
     EnvVariableSpec("MESA_SHADER_CACHE_MAX_SIZE", EnvValueKind.TEXT),
     EnvVariableSpec("WRAPPER_PIPELINE_CACHE", EnvValueKind.CHECKBOX, listOf("0", "1")),
     EnvVariableSpec("WRAPPER_PIPELINE_CACHE_MAX_SIZE", EnvValueKind.TEXT),
+    EnvVariableSpec("FEX_DISKCACHE", EnvValueKind.CHECKBOX, listOf("0", "1")),
     EnvVariableSpec("mesa_glthread", EnvValueKind.CHECKBOX, listOf("false", "true")),
     EnvVariableSpec("WINEESYNC", EnvValueKind.CHECKBOX, listOf("0", "1")),
     EnvVariableSpec("TU_DEBUG", EnvValueKind.MULTI, listOf("forcecb", "nocb", "deck_emu", "startup", "nir", "nobin", "sysmem", "gmem", "forcebin", "layout", "noubwc", "nomultipos", "nolrz", "nolrzfc", "perf", "perfc", "flushall", "syncdraw", "push_consts_per_stage", "rast_order", "unaligned_store", "log_skip_gmem_ops", "dynamic", "bos", "3d_load", "fdm", "noconform", "rd")),
@@ -108,29 +108,12 @@ val knownEnvironmentVariables = listOf(
     EnvVariableSpec("WINEDLLOVERRIDES", EnvValueKind.TEXT)
 )
 
-// Storage format (EnvVars): space-separated NAME=value tokens with no quoting, so neither names
-// nor values may contain whitespace, and a name may not contain '='.
-private val ENV_NAME_REGEX = Regex("^[A-Za-z_][A-Za-z0-9_]*$")
+fun parseEnvironmentVariables(raw: String): List<EditableEnvVariable> =
+    EnvVars(raw).let { environment -> environment.map { EditableEnvVariable(it, environment.get(it)) } }
 
-fun isValidEnvironmentVariableName(name: String): Boolean = ENV_NAME_REGEX.matches(name)
-
-private fun stripWhitespace(text: String): String = text.filterNot(Char::isWhitespace)
-
-fun parseEnvironmentVariables(raw: String): List<EditableEnvVariable> {
-    if (raw.isBlank()) return emptyList()
-    val result = LinkedHashMap<String, String>()
-    raw.trim().split(Regex("\\s+")).forEach { token ->
-        val split = token.indexOf('=')
-        if (split > 0) result[token.substring(0, split)] = token.substring(split + 1)
-    }
-    return result.map { (name, value) -> EditableEnvVariable(name, value) }
-}
-
-fun serializeEnvironmentVariables(rows: List<EditableEnvVariable>): String = rows
-    .map { EditableEnvVariable(stripWhitespace(it.name), stripWhitespace(it.value)) }
-    .filter { isValidEnvironmentVariableName(it.name) }
-    .distinctBy { it.name }
-    .joinToString(" ") { "${it.name}=${it.value}" }
+fun serializeEnvironmentVariables(rows: List<EditableEnvVariable>): String = EnvVars().apply {
+    rows.distinctBy { it.name }.forEach { put(it.name, it.value) }
+}.toString()
 
 private fun specFor(name: String): EnvVariableSpec? = knownEnvironmentVariables.firstOrNull { it.name == name }
 
@@ -139,38 +122,25 @@ private fun defaultValueFor(spec: EnvVariableSpec?): String = when (spec?.kind) 
     else -> ""
 }
 
-/** Result of parsing what was typed/pasted into the custom-name field. */
-private data class CustomInput(
-    val entries: List<EditableEnvVariable>,
-    val invalid: List<String>,
-    val bulk: Boolean
-)
-
-// "NAME" -> single entry (value comes from the value field).
-// Anything containing '=' is treated as pasted pairs: "A=1 B=2", one per line, "export A=1",
-// values wrapped in matching quotes are unwrapped.
-private fun parseCustomInput(nameField: String, valueField: String): CustomInput {
-    val text = nameField.trim()
-    if (text.isEmpty()) return CustomInput(emptyList(), emptyList(), false)
-    if (!text.contains('=')) {
-        val name = stripWhitespace(text)
-        return if (isValidEnvironmentVariableName(name)) {
-            CustomInput(listOf(EditableEnvVariable(name, stripWhitespace(valueField))), emptyList(), false)
-        } else CustomInput(emptyList(), listOf(name), false)
+private fun parseCustomInput(nameField: String, valueField: String): List<EditableEnvVariable> {
+    if ('\u0000' in nameField) return emptyList()
+    if ('=' !in nameField) {
+        if (nameField.isBlank() || '\u0000' in valueField) return emptyList()
+        return listOf(EditableEnvVariable(nameField, valueField))
     }
+
+    // A pasted list still accepts NAME=value pairs, with optional export prefixes.
     val entries = LinkedHashMap<String, String>()
-    val invalid = ArrayList<String>()
-    text.split(Regex("\\s+")).filter { it.isNotEmpty() && it != "export" }.forEach { token ->
+    nameField.split(Regex("\\s+")).forEach { token ->
         val split = token.indexOf('=')
-        val name = if (split > 0) token.substring(0, split) else ""
-        if (!isValidEnvironmentVariableName(name)) { invalid.add(token); return@forEach }
+        if (split <= 0) return@forEach
         var value = token.substring(split + 1)
-        if (value.length >= 2 && (value.first() == '"' || value.first() == '\'') && value.last() == value.first()) {
+        if (value.length >= 2 && value.first() in listOf('"', '\'') && value.last() == value.first()) {
             value = value.substring(1, value.length - 1)
         }
-        entries[name] = value
+        entries[token.substring(0, split)] = value
     }
-    return CustomInput(entries.map { (n, v) -> EditableEnvVariable(n, v) }, invalid, true)
+    return entries.map { (name, value) -> EditableEnvVariable(name, value) }
 }
 
 @Composable
@@ -337,7 +307,7 @@ private fun EnvValueEditor(spec: EnvVariableSpec, value: String, onValue: (Strin
         ) { onValue(it) }
         EnvValueKind.MULTI -> MultiEnvironmentChoice(spec.options, value, onValue)
         EnvValueKind.NUMBER -> SettingText(uiStr(R.string.ui_value), value) { onValue(it.filter(Char::isDigit)) }
-        EnvValueKind.TEXT -> SettingText(uiStr(R.string.ui_value), value) { onValue(stripWhitespace(it)) }
+        EnvValueKind.TEXT -> SettingText(uiStr(R.string.ui_value), value) { if ('\u0000' !in it) onValue(it) }
     }
 }
 
@@ -423,12 +393,12 @@ private fun AddEnvironmentVariableDialog(
 
     var customName by remember { mutableStateOf("") }
     var customValue by remember { mutableStateOf("") }
-    val custom = parseCustomInput(customName, customValue)
-    val customSpec = if (!custom.bulk) custom.entries.firstOrNull()?.let { specFor(it.name) } else null
+    val bulk = '=' in customName
+    val custom = remember(customName, customValue) { parseCustomInput(customName, customValue) }
 
     val toAdd: List<EditableEnvVariable> = when (mode) {
         AddMode.PRESET -> presetSpec?.let { listOf(EditableEnvVariable(it.name, presetValue)) } ?: emptyList()
-        AddMode.CUSTOM -> if (custom.invalid.isEmpty() || custom.bulk) custom.entries else emptyList()
+        AddMode.CUSTOM -> custom
     }
     val replacing = toAdd.count { it.name in existing }
 
@@ -443,12 +413,6 @@ private fun AddEnvironmentVariableDialog(
                     if (presetSpec != null) EnvValueEditor(presetSpec, presetValue) { presetValue = it }
                 }
                 AddMode.CUSTOM -> {
-                    val customMessage: String? = when {
-                        custom.bulk -> uiStr(R.string.ui_pasted_list_variable_s, custom.entries.size) +
-                            if (custom.invalid.isNotEmpty()) uiStr(R.string.ui_invalid_will_be_skipped, custom.invalid.size) else ""
-                        customSpec != null -> uiStr(R.string.ui_known_variable_it_will_get_its_own_editor)
-                        else -> null
-                    }
                     OutlinedTextField(
                         value = customName,
                         onValueChange = { customName = it },
@@ -456,37 +420,27 @@ private fun AddEnvironmentVariableDialog(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                         maxLines = 4,
                         shape = WinZShapes.Small,
-                        isError = custom.invalid.isNotEmpty() && !custom.bulk,
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
-                        // Only shown when there is something to say (no idle tip line).
-                        supportingText = if (customMessage != null) { { Text(customMessage) } } else null
+                        supportingText = if (bulk) { { Text(uiStr(R.string.ui_pasted_list_variable_s, custom.size)) } } else null
                     )
-                    if (!custom.bulk) {
-                        if (customSpec != null) {
-                            // Known name typed by hand: offer the proper editor right away.
-                            val v = customValue.ifEmpty { defaultValueFor(customSpec) }
-                            EnvValueEditor(customSpec, v) { customValue = it }
-                        } else {
-                            OutlinedTextField(
-                                value = customValue,
-                                onValueChange = { customValue = stripWhitespace(it) },
-                                label = { Text(uiStr(R.string.ui_value)) },
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                                singleLine = true,
-                                shape = WinZShapes.Small,
-                                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false)
-                            )
-                        }
-                    } else if (custom.entries.isNotEmpty()) {
+                    if (!bulk) {
+                        OutlinedTextField(
+                            value = customValue,
+                            onValueChange = { customValue = it },
+                            label = { Text(uiStr(R.string.ui_value)) },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                            maxLines = 4,
+                            shape = WinZShapes.Small
+                        )
+                    } else if (custom.isNotEmpty()) {
                         SettingsCard {
-                            custom.entries.forEachIndexed { i, e ->
+                            custom.forEachIndexed { i, e ->
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp)) {
                                     Text(e.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false))
                                     Text(" = ${e.value}", color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                                         overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                                 }
-                                if (i != custom.entries.lastIndex) SettingsDivider()
+                                if (i != custom.lastIndex) SettingsDivider()
                             }
                         }
                     }
@@ -510,13 +464,7 @@ private fun AddEnvironmentVariableDialog(
                 border = BorderStroke(1.dp, hairlineColor())
             ) { Text(uiStr(R.string.cancel)) }
             Button(
-                onClick = {
-                    val finalEntries = toAdd.map { e ->
-                        // A known variable added without touching its editor gets the editor's default.
-                        if (e.value.isEmpty()) e.copy(value = defaultValueFor(specFor(e.name))) else e
-                    }
-                    onAdd(finalEntries)
-                },
+                onClick = { onAdd(toAdd) },
                 enabled = toAdd.isNotEmpty(),
                 colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.White)
             ) {

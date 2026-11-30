@@ -1,5 +1,7 @@
 package com.winlator.cmod.ui.settings
 
+import com.winlator.cmod.core.EnvVars
+
 internal enum class DxvkAsyncMode { NONE, ASYNC, GPL_ASYNC }
 
 internal fun dxvkAsyncMode(version: String): DxvkAsyncMode = when {
@@ -8,22 +10,13 @@ internal fun dxvkAsyncMode(version: String): DxvkAsyncMode = when {
     else -> DxvkAsyncMode.NONE
 }
 
-internal fun envValue(raw: String, key: String): String? = raw
-    .split(' ')
-    .firstOrNull { it.startsWith("$key=") }
-    ?.substringAfter('=')
+internal fun envValue(raw: String, key: String): String? =
+    EnvVars(raw).let { if (it.has(key)) it.get(key) else null }
 
 internal fun envPut(raw: String, key: String, value: String?): String {
-    val prefix = "$key="
-    val items = raw.split(' ').filter(String::isNotBlank).toMutableList()
-    val at = items.indexOfFirst { it.startsWith(prefix) }
-    items.removeAll { it.startsWith(prefix) }
-    if (!value.isNullOrBlank()) {
-        // Updates keep the variable where it was (e.g. TU_DEBUG stays first); new ones go last.
-        val entry = "$key=${value.replace(" ", "")}"
-        if (at >= 0) items.add(at, entry) else items.add(entry)
-    }
-    return items.joinToString(" ")
+    val environment = EnvVars(raw)
+    if (value.isNullOrBlank()) environment.remove(key) else environment.put(key, value)
+    return environment.toString()
 }
 
 internal fun isTurnipDriver(version: String): Boolean {
