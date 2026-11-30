@@ -74,6 +74,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -81,9 +82,11 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import com.winlator.cmod.ui.KeepLandscapeChromeHidden
 import com.winlator.cmod.ui.ShellChrome
+import com.winlator.cmod.ui.shell.LandscapeStatusCluster
 import com.winlator.cmod.MainActivity
 import com.winlator.cmod.R
 import com.winlator.cmod.ui.theme.controlAccentColor
@@ -310,6 +313,7 @@ private fun LibraryLandscapeHeader(activity: MainActivity?, grid: Boolean, query
     val centerReserve = ShellChrome.landscapeStatusWidth(compact) / 2 + ShellChrome.LandscapeChromeGap
     BoxWithConstraints(Modifier.fillMaxWidth().height(ShellChrome.LandscapeHeaderHeight)) {
         val actionsWidth = maxOf(0.dp, maxWidth / 2 - centerReserve)
+        LandscapeStatusCluster(Modifier.align(Alignment.Center))
         LibraryHeaderActions(
             activity, grid, query, cb,
             modifier = Modifier.align(Alignment.CenterEnd).width(actionsWidth).height(ShellChrome.LandscapeHeaderHeight),
@@ -670,27 +674,51 @@ private fun LibraryPreviewCard(item: LibraryItem, cb: LibraryCallbacks, bannerHe
                 item, cb,
                 Modifier.fillMaxWidth().height(bannerHeight).clip(WinZShapes.Medium)
             )
-            Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 4.dp)) {
-                LibraryGameLabels(item, Modifier.fillMaxWidth(), large = true)
-                Row(
-                    Modifier.padding(top = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    PlayCompat(item, cb, showLabel = true)
-                    Surface(
-                        onClick = { cb.onOpen(item.shortcutPath) },
-                        shape = WinZShapes.Small,
-                        color = Color.Transparent,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        border = BorderStroke(1.dp, hairlineColor())
+            Layout(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
+                content = {
+                    LibraryGameLabels(item, Modifier, large = true)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            Modifier.heightIn(min = LibraryPreviewActionHeight).padding(horizontal = 14.dp),
-                            contentAlignment = Alignment.Center
+                        PlayCompat(item, cb, showLabel = true)
+                        Surface(
+                            onClick = { cb.onOpen(item.shortcutPath) },
+                            shape = WinZShapes.Small,
+                            color = Color.Transparent,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = BorderStroke(1.dp, hairlineColor())
                         ) {
-                            LibraryActionLabel(stringResource(R.string.ui_view_details))
+                            Box(
+                                Modifier.heightIn(min = LibraryPreviewActionHeight).padding(horizontal = 14.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                LibraryActionLabel(stringResource(R.string.ui_view_details))
+                            }
                         }
+                    }
+                }
+            ) { measurables, constraints ->
+                val width = constraints.maxWidth
+                val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+                val actions = measurables[1].measure(childConstraints)
+                val labelWidth = width - actions.width - 12.dp.roundToPx()
+                val inline = labelWidth >= 144.dp.roundToPx()
+                val labels = measurables[0].measure(
+                    childConstraints.copy(maxWidth = if (inline) labelWidth else width)
+                )
+                val rowGap = 8.dp.roundToPx()
+                val height = constraints.constrainHeight(
+                    if (inline) maxOf(labels.height, actions.height) else labels.height + rowGap + actions.height
+                )
+                layout(width, height) {
+                    if (inline) {
+                        labels.placeRelative(0, (height - labels.height) / 2)
+                        actions.placeRelative(width - actions.width, (height - actions.height) / 2)
+                    } else {
+                        labels.placeRelative(0, 0)
+                        actions.placeRelative(0, labels.height + rowGap)
                     }
                 }
             }
@@ -707,6 +735,7 @@ private fun LibraryGameLabels(item: LibraryItem, modifier: Modifier, large: Bool
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        if (large) Spacer(Modifier.height(4.dp))
         Text(
             item.containerName,
             style = MaterialTheme.typography.bodySmall,

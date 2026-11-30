@@ -245,7 +245,6 @@ private fun MainShell(controller: MainShellController, listener: MainShellListen
                     modifier = Modifier.align(Alignment.CenterStart)
                         .padding(start = ShellChrome.LandscapeChromeMargin)
                 )
-                LandscapeStatusCluster(Modifier.align(Alignment.Center))
             }
         }
 
