@@ -263,8 +263,8 @@ private fun RailNavButton(
 // ---------- Combined Pause / Exit cell ----------
 //
 // One cell, two faces: Pause (or Resume while paused) and Exit. A horizontal swipe slides
-// between them (left = Exit, right = Pause); a tap runs the face that is showing. Holding the
-// Pause face opens the exit confirmation. The cell is always filled, with two dots showing
+// between them (left = Exit, right = Pause); a tap runs the face that is showing. Holding either
+// face opens the exit confirmation. The cell is always filled, with two dots showing
 // which face is up. The faces also differ by colour: Exit tints the fill red, and the paused
 // state (which used to be shown by the fill) is now an accent play icon plus an accent border.
 // D-pad left/right switches faces for gamepad / keyboard focus, and both actions are exposed
@@ -360,8 +360,8 @@ private fun RailSessionButton(state: SidebarRailState, callbacks: SidebarRailCal
             }
             .combinedClickable(
                 onClick = onTap,
-                onLongClick = if (exitMode) null else callbacks::onExit,
-                onLongClickLabel = if (exitMode) null else uiStr(R.string.exit_game)
+                onLongClick = callbacks::onExit,
+                onLongClickLabel = uiStr(R.string.exit_game)
             )
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false

@@ -590,7 +590,7 @@ private fun CompactArtworkCard(
         Row(
             Modifier.fillMaxWidth().height(LibraryRowHeight)
                 .then(selectionDecoration)
-                .padding(start = 10.dp, end = 2.dp),
+                .padding(start = 14.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             LibraryAvatar(

@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -172,7 +171,8 @@ private fun MetricCard(modifier: Modifier, title: String, value: String) {
 @Composable
 private fun ProcessRow(row: ProcessRowData, callbacks: TaskManagerCallbacks) {
     var menuExpanded by remember(row.rawName) { mutableStateOf(false) }
-    var affinityMask by remember(row.rawName) { mutableStateOf<Int?>(null) }
+    var affinityExpanded by remember(row.rawName) { mutableStateOf(false) }
+    var affinityMask by remember(row.rawName) { mutableStateOf(0) }
     val shape = sidebarCardShape()
 
     Row(
@@ -225,10 +225,7 @@ private fun ProcessRow(row: ProcessRowData, callbacks: TaskManagerCallbacks) {
 
         Box {
             IconButton(
-                onClick = {
-                    affinityMask = null
-                    menuExpanded = true
-                },
+                onClick = { menuExpanded = true },
                 modifier = Modifier.size(32.dp)
             ) {
                 Icon(
@@ -237,65 +234,63 @@ private fun ProcessRow(row: ProcessRowData, callbacks: TaskManagerCallbacks) {
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            val mask = affinityMask
-            val cpuCount = remember { Runtime.getRuntime().availableProcessors().coerceIn(1, Int.SIZE_BITS) }
-            val menuWidth = if (mask == null) {
-                Modifier.widthIn(min = 160.dp, max = 300.dp)
-            } else {
-                val columns = cpuCount.coerceAtMost(8)
-                val width = AffinityMenuPadding * 2 + AffinityChipWidth * columns + AffinityChipGap * (columns - 1)
-                // Child widths and gaps round independently to physical pixels.
-                Modifier.width((width + 8.dp).coerceAtLeast(160.dp))
+            SidebarMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                SidebarActionItem(
+                    label = stringResource(R.string.processor_affinity),
+                    leadingIcon = { Icon(TablerIcons.Cpu, null) },
+                    onClick = {
+                        affinityMask = callbacks.getProcessorAffinity(row.pid, row.affinityMask)
+                        menuExpanded = false
+                        affinityExpanded = true
+                    }
+                )
+                SidebarActionItem(
+                    label = stringResource(R.string.bring_to_front),
+                    leadingIcon = { Icon(TablerIcons.StackFront, null) },
+                    onClick = {
+                        menuExpanded = false
+                        callbacks.onBringToFront(row.pid, row.rawName)
+                    }
+                )
+                SidebarActionItem(
+                    label = stringResource(R.string.end_process),
+                    leadingIcon = { Icon(TablerIcons.X, null) },
+                    onClick = {
+                        menuExpanded = false
+                        callbacks.onEndProcess(row.pid, row.rawName)
+                    }
+                )
             }
             SidebarMenu(
-                expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false },
-                modifier = menuWidth
+                expanded = affinityExpanded,
+                onDismissRequest = { affinityExpanded = false },
+                modifier = Modifier.width(AffinityMenuWidth)
             ) {
-                if (mask != null) {
-                    ProcessAffinityMenu(mask, cpuCount) { bit ->
-                        val currentMask = affinityMask ?: return@ProcessAffinityMenu
-                        val newMask = currentMask xor bit
-                        if (newMask != 0) {
-                            affinityMask = newMask
-                            callbacks.onProcessorAffinityChanged(row.pid, newMask)
-                        }
+                ProcessAffinityMenu(affinityMask) { bit ->
+                    val newMask = affinityMask xor bit
+                    if (affinityExpanded && newMask != 0) {
+                        affinityMask = newMask
+                        callbacks.onProcessorAffinityChanged(row.pid, newMask)
                     }
-                } else {
-                    SidebarActionItem(
-                        label = stringResource(R.string.processor_affinity),
-                        leadingIcon = { Icon(TablerIcons.Cpu, null) },
-                        onClick = { affinityMask = callbacks.getProcessorAffinity(row.pid, row.affinityMask) }
-                    )
-                    SidebarActionItem(
-                        label = stringResource(R.string.bring_to_front),
-                        leadingIcon = { Icon(TablerIcons.StackFront, null) },
-                        onClick = {
-                            menuExpanded = false
-                            callbacks.onBringToFront(row.pid, row.rawName)
-                        }
-                    )
-                    SidebarActionItem(
-                        label = stringResource(R.string.end_process),
-                        leadingIcon = { Icon(TablerIcons.X, null) },
-                        onClick = {
-                            menuExpanded = false
-                            callbacks.onEndProcess(row.pid, row.rawName)
-                        }
-                    )
                 }
             }
         }
     }
 }
 
+private const val AffinityColumns = 4
 private val AffinityMenuPadding = 10.dp
-private val AffinityChipWidth = 44.dp
+private val AffinityChipWidth = 48.dp
 private val AffinityChipGap = 4.dp
+// Allow for the chip widths, gaps and padding rounding independently to pixels.
+private val AffinityMenuWidth =
+    AffinityMenuPadding * 2 + AffinityChipWidth * AffinityColumns +
+        AffinityChipGap * (AffinityColumns - 1) + 8.dp
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ProcessAffinityMenu(mask: Int, cpuCount: Int, onToggle: (Int) -> Unit) {
+private fun ProcessAffinityMenu(mask: Int, onToggle: (Int) -> Unit) {
+    val cpuCount = remember { Runtime.getRuntime().availableProcessors().coerceIn(1, Int.SIZE_BITS) }
     Column(Modifier.padding(horizontal = AffinityMenuPadding, vertical = 2.dp)) {
         Text(
             text = stringResource(R.string.processor_affinity),
@@ -304,6 +299,7 @@ private fun ProcessAffinityMenu(mask: Int, cpuCount: Int, onToggle: (Int) -> Uni
         )
         Spacer(Modifier.height(2.dp))
         FlowRow(
+            maxItemsInEachRow = AffinityColumns,
             horizontalArrangement = Arrangement.spacedBy(AffinityChipGap),
             verticalArrangement = Arrangement.spacedBy(AffinityChipGap)
         ) {
@@ -312,7 +308,7 @@ private fun ProcessAffinityMenu(mask: Int, cpuCount: Int, onToggle: (Int) -> Uni
                 CpuSelectorChip(
                     index = index,
                     checked = mask and bit != 0,
-                    modifier = Modifier.widthIn(min = AffinityChipWidth),
+                    modifier = Modifier.width(AffinityChipWidth),
                     enabled = mask != bit,
                     compact = true,
                     onClick = { onToggle(bit) }
