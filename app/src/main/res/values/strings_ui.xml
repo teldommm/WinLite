@@ -139,6 +139,10 @@
     <string name="ui_calculating_storage">Calculating storage…</string>
     <string name="ui_drive_c">Drive C</string>
     <string name="ui_game_executable">Game executable</string>
+    <string name="ui_companion_executable">Run a second executable with the game</string>
+    <string name="ui_select_companion_executable">Select a second .exe</string>
+    <string name="ui_clear_companion_executable">Disable second executable</string>
+    <string name="ui_companion_executable_failed">Could not start the second executable. Check its path and the container’s drives.</string>
     <string name="ui_select_game_executable">Select a game .exe</string>
     <string name="ui_change_executable_busy">Close this container’s Wine session or wait for the current operation.</string>
     <string name="ui_could_not_change_executable">Could not change the game executable.</string>

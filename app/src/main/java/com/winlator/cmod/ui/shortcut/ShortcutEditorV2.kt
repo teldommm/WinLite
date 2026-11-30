@@ -97,6 +97,7 @@ import com.winlator.cmod.fexcore.FEXCorePresetManager
 import com.winlator.cmod.inputcontrols.InputControlsManager
 import com.winlator.cmod.midi.MidiManager
 import com.winlator.cmod.core.ContainerSessionGate
+import com.winlator.cmod.core.ShortcutCompanionProgram
 import com.winlator.cmod.ui.filemanager.FileManagerController
 import com.winlator.cmod.ui.filemanager.FilePickerDialog
 import com.winlator.cmod.ui.library.LibraryScreenController
@@ -206,6 +207,13 @@ private class ShortcutEditorStateV2(val shortcut: Shortcut) {
         if (command.startsWith('"')) command.substring(1).substringBefore('"') else command
     })
     val canChangeExecutable = shortcut.getExtra("steamAppId").toIntOrNull() == null
+    var companionExecutable by mutableStateOf(shortcut.getExtra(ShortcutCompanionProgram.EXTRA_PATH))
+        private set
+
+    fun selectCompanion(path: String) {
+        companionExecutable = path
+        extra(ShortcutCompanionProgram.EXTRA_PATH, path.ifEmpty { null })
+    }
     var saveProfileMode by mutableStateOf(SaveProfiles.getMode(shortcut))
     var screen by mutableStateOf(normalizeResolution(shortcut.getExtra("screenSize", container.getScreenSize())))
     var perfHint by mutableStateOf(shortcut.isPerfHintEnabled())
@@ -606,13 +614,16 @@ internal fun ShortcutEditorV2(
         activity.startActivity(Intent(activity, XServerDisplayActivity::class.java).putExtra("container_id", state.container.id))
     }
 
-    fun changeExecutable() {
+    fun changeExecutable(companion: Boolean) {
         val container = state.container
         val driveC = File(container.rootDir, ".wine/drive_c")
-        val startDir = LibraryScreenController.resolveExeFile(shortcut)?.parentFile
-        FilePickerDialog.showExecutable(dialogView, uiStr(R.string.ui_select_game_executable), startDir, driveC) { file ->
+        val previous = state.companionExecutable.takeIf { companion && it.isNotEmpty() }
+            ?.let { ShortcutCompanionProgram.resolveFile(driveC, it) }
+        val startDir = previous?.parentFile ?: LibraryScreenController.resolveExeFile(shortcut)?.parentFile
+        val pickerTitle = if (companion) R.string.ui_select_companion_executable else R.string.ui_select_game_executable
+        FilePickerDialog.showExecutable(dialogView, uiStr(pickerTitle), startDir, driveC) { file ->
             if (!file.isFile || !file.canRead() || !file.extension.equals("exe", ignoreCase = true)) {
-                WinToast.show(context, uiStr(R.string.ui_select_game_executable), Toast.LENGTH_SHORT, dialogView)
+                WinToast.show(context, uiStr(pickerTitle), Toast.LENGTH_SHORT, dialogView)
                 return@showExecutable
             }
             if (!ContainerSessionGate.edit(container.id)) {
@@ -627,12 +638,16 @@ internal fun ShortcutEditorV2(
                     if (target.startsWith(root)) "C:\\" + root.relativize(target).toString().replace('/', '\\')
                     else file.absolutePath
                 }.getOrNull()
-                if (path == null || !FileManagerController.ensureExternalStorageMapped(container, file) ||
-                    !shortcut.setExecutablePath(path)) {
+                if (path == null || (companion && path.any { it in "\"<>|?*" || it.isISOControl() }) ||
+                    !FileManagerController.ensureExternalStorageMapped(container, file)) {
                     WinToast.show(context, uiStr(R.string.ui_could_not_change_executable), Toast.LENGTH_LONG, dialogView)
-                } else {
+                } else if (companion) {
+                    state.selectCompanion(path)
+                } else if (shortcut.setExecutablePath(path)) {
                     state.executablePath = path
                     onShortcutsChanged()
+                } else {
+                    WinToast.show(context, uiStr(R.string.ui_could_not_change_executable), Toast.LENGTH_LONG, dialogView)
                 }
             } finally {
                 ContainerSessionGate.edited(container.id)
@@ -790,7 +805,7 @@ private fun ShortcutCategoryV2(
     environmentLabel: (Container) -> String,
     changeContainer: (Int) -> Unit,
     enterContainer: () -> Unit,
-    changeExecutable: () -> Unit,
+    changeExecutable: (Boolean) -> Unit,
     installRuntime: (String, String, (String) -> Unit) -> Unit,
     installDriver: (DriverOption) -> Unit,
     context: Context
@@ -802,7 +817,7 @@ private fun ShortcutCategoryV2(
                 if (s.canChangeExecutable) {
                     SettingsDivider()
                     Row(
-                        Modifier.fillMaxWidth().clickable(onClick = changeExecutable)
+                        Modifier.fillMaxWidth().clickable { changeExecutable(false) }
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -818,6 +833,31 @@ private fun ShortcutCategoryV2(
                             )
                         }
                         Icon(TablerIcons.FolderOpen, contentDescription = null)
+                    }
+                }
+                SettingsDivider()
+                Row(
+                    Modifier.fillMaxWidth().clickable { changeExecutable(true) }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(uiStr(R.string.ui_companion_executable), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            s.companionExecutable.ifBlank { uiStr(R.string.ui_off) },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.MiddleEllipsis
+                        )
+                    }
+                    if (s.companionExecutable.isEmpty()) {
+                        Icon(TablerIcons.FolderOpen, contentDescription = null)
+                    } else {
+                        IconButton(onClick = { s.selectCompanion("") }) {
+                            Icon(TablerIcons.X, uiStr(R.string.ui_clear_companion_executable))
+                        }
                     }
                 }
             }

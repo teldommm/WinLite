@@ -63,6 +63,7 @@ import com.winlator.cmod.core.GpuTurbo;
 import com.winlator.cmod.core.EnvVars;
 import com.winlator.cmod.core.GpuSpoof;
 import com.winlator.cmod.core.FileUtils;
+import com.winlator.cmod.core.ShortcutCompanionProgram;
 import com.winlator.cmod.core.GPUInformation;
 import com.winlator.cmod.core.GameSaveManager;
 import com.winlator.cmod.core.KeyValueSet;
@@ -1422,9 +1423,12 @@ public class XServerDisplayActivity extends AppCompatActivity {
             Thread.currentThread().interrupt();
         }
 
+        String companionCommand = prepareShortcutCompanion();
         environment.startEnvironmentComponents();
 
         winHandler.start();
+        // WinHandler sends queued commands after the guest has started the primary executable.
+        if (companionCommand != null) winHandler.exec(companionCommand);
 
         if (wineRequestHandler != null)
             wineRequestHandler.start();
@@ -1433,6 +1437,21 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
         dxwrapperConfig = null;
 
+    }
+
+    private String prepareShortcutCompanion() {
+        if (shortcut == null) return null;
+        String path = shortcut.getExtra(ShortcutCompanionProgram.EXTRA_PATH);
+        if (path.isEmpty()) return null;
+        String prefix = envVars.get("WINEPREFIX");
+        File driveC = new File(prefix.isEmpty() ? imageFs.wineprefix : prefix, "drive_c");
+        try {
+            return ShortcutCompanionProgram.stage(container, driveC, path, envVars);
+        } catch (IOException e) {
+            Log.w("XServerDisplayActivity", "Could not start companion executable", e);
+            runOnUiThread(() -> WinToast.show(this, UiStrings.get(R.string.ui_companion_executable_failed), Toast.LENGTH_LONG));
+            return null;
+        }
     }
 
     private SurfaceFormat getSelectedSurfaceFormat() {
