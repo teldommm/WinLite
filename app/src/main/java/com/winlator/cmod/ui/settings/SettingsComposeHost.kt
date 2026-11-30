@@ -1,5 +1,7 @@
 package com.winlator.cmod.ui.settings
 
+import com.winlator.cmod.ui.theme.ThemedDialogMessage
+import com.winlator.cmod.ui.theme.ThemedDialogActionRow
 import com.winlator.cmod.ui.theme.accentSliderColors
 import com.winlator.cmod.ui.theme.accentCheckboxColors
 import com.winlator.cmod.ui.uiStr
@@ -298,19 +300,21 @@ internal fun SettingsScreen(model: SettingsModel, callbacks: SettingsCallbacks) 
     }
 
     if (confirmReinstallImageFs) {
-        ThemedDialog(onDismissRequest = { confirmReinstallImageFs = false }) {
-            ThemedDialogTitle(stringResource(R.string.reinstall_imagefs))
+        ThemedDialog(onDismissRequest = { confirmReinstallImageFs = false }, cardWidth = 320.dp) {
+            ThemedDialogTitle(stringResource(R.string.reinstall_imagefs), showDivider = false)
             ThemedDialogScrollBody {
-                Text(stringResource(R.string.do_you_want_to_reinstall_imagefs), style = MaterialTheme.typography.bodyMedium)
+                ThemedDialogMessage(stringResource(R.string.do_you_want_to_reinstall_imagefs))
             }
             Spacer(Modifier.height(18.dp))
-            Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ThemedDialogActionRow { button ->
                 OutlinedButton(
+                    modifier = button,
                     onClick = { confirmReinstallImageFs = false },
                     colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface),
                     border = BorderStroke(1.dp, hairlineColor())
                 ) { Text(stringResource(R.string.cancel)) }
                 Button(
+                    modifier = button,
                     onClick = {
                         confirmReinstallImageFs = false
                         callbacks.onReinstallImageFs()
@@ -661,13 +665,15 @@ private fun WineDebugChannelsDialog(
             }
         }
         Spacer(Modifier.height(18.dp))
-        Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        ThemedDialogActionRow { button ->
             OutlinedButton(
+                modifier = button,
                 onClick = onDismiss,
                 colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface),
                 border = BorderStroke(1.dp, hairlineColor())
             ) { Text(uiStr(R.string.cancel)) }
             Button(
+                modifier = button,
                 onClick = { onApply(allOptions.filter { it in selected }.joinToString(",")) },
                 colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = androidx.compose.ui.graphics.Color.White)
             ) { Text(uiStr(R.string.ui_apply)) }

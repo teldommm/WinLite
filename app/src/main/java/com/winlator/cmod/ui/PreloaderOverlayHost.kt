@@ -1,29 +1,11 @@
 package com.winlator.cmod.ui
 
+import com.winlator.cmod.ui.theme.OnArtwork
 import android.app.Activity
 import android.graphics.Bitmap
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.StartOffset
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -33,12 +15,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.progressSemantics
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,13 +27,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ComposeView
@@ -60,15 +37,26 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.winlator.cmod.ui.library.LocalArtworkMotion
 import com.winlator.cmod.ui.library.kenBurns
-import com.winlator.cmod.ui.theme.OnArtwork
 import com.winlator.cmod.ui.theme.WinZOverlayTheme
 import com.winlator.cmod.ui.theme.controlAccentColor
-import kotlin.math.PI
-import kotlin.math.sin
-
-private const val LAUNCH_INDICATOR_DELAY_MILLIS = 290
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.graphicsLayer
 
 // What PreloaderOverlayHost draws. Owned by core/PreloaderDialog (Java), which resolves the
 // artwork/title and keeps this up to date; Compose just observes it, so late changes (the
@@ -167,11 +155,7 @@ private fun LaunchScreen(state: PreloaderOverlayState) {
 
     // The picture and its scrim fade in over the opaque themed background.
     val intro = remember { Animatable(0f) }
-    var introStarted by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        introStarted = true
-        intro.animateTo(1f, tween(520))
-    }
+    LaunchedEffect(Unit) { intro.animateTo(1f, tween(520)) }
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         // Cross-fades when the picture changes or shows up late.
@@ -206,14 +190,14 @@ private fun LaunchScreen(state: PreloaderOverlayState) {
                 .background(Brush.verticalGradient(OnArtwork.LaunchScrim))
         )
 
-        Column(
-            Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .padding(start = 28.dp, end = 28.dp, bottom = 22.dp)
+        // Title and status rise in a beat after the picture.
+        val textShown = remember { MutableTransitionState(false).apply { targetState = true } }
+        AnimatedVisibility(
+            textShown,
+            modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth(),
+            enter = fadeIn(tween(320, delayMillis = 120)) + slideInVertically(tween(380, delayMillis = 120)) { it / 3 }
         ) {
-            // Each line rises through its own bounds, so it never slides over the other line.
-            LaunchTextReveal(visible = introStarted, delayMillis = 110) {
+            Column(Modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, bottom = 22.dp)) {
                 Text(
                     state.title,
                     color = titleColor,
@@ -222,9 +206,7 @@ private fun LaunchScreen(state: PreloaderOverlayState) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-            }
-            Spacer(Modifier.height(7.dp))
-            LaunchTextReveal(visible = introStarted, delayMillis = 240) {
+                Spacer(Modifier.height(7.dp))
                 // Status changes cross-fade instead of swapping.
                 AnimatedContent(
                     targetState = state.message,
@@ -236,58 +218,10 @@ private fun LaunchScreen(state: PreloaderOverlayState) {
             }
         }
 
-        AnimatedVisibility(
-            visible = introStarted,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            enter = fadeIn(tween(220, delayMillis = LAUNCH_INDICATOR_DELAY_MILLIS))
-        ) {
-            LaunchProgressBar(accent)
-        }
-    }
-}
-
-@Composable
-private fun LaunchTextReveal(visible: Boolean, delayMillis: Int, content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxWidth().clipToBounds()) {
-        AnimatedVisibility(
-            visible = visible,
-            enter = fadeIn(tween(320, delayMillis = delayMillis)) +
-                slideInVertically(tween(420, delayMillis = delayMillis)) { it / 2 }
-        ) {
-            content()
-        }
-    }
-}
-
-@Composable
-private fun LaunchProgressBar(accent: Color) {
-    val transition = rememberInfiniteTransition(label = "launchProgress")
-    val cycle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1120, easing = LinearEasing),
-            initialStartOffset = StartOffset(LAUNCH_INDICATOR_DELAY_MILLIS)
-        ),
-        label = "launchProgressCycle"
-    )
-    Canvas(Modifier.fillMaxWidth().height(4.dp).progressSemantics()) {
-        drawRect(color = accent.copy(alpha = 0x35 / 255f))
-
-        // Start at the left edge. Both endpoints show the same segment when animations are off.
-        val phase = (cycle + 0.18f) % 1f
-        val swell = sin(PI.toFloat() * phase)
-        val width = size.width * (0.12f + 0.10f * swell * swell)
-        val start = size.width * (1.25f * phase - 0.225f)
-        val left = start.coerceAtLeast(0f)
-        val right = (start + width).coerceAtMost(size.width)
-        if (right > left) {
-            drawRoundRect(
-                color = accent,
-                topLeft = Offset(left, 0f),
-                size = Size(right - left, size.height),
-                cornerRadius = CornerRadius(size.height / 2)
-            )
-        }
+        LinearProgressIndicator(
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp),
+            color = accent,
+            trackColor = accent.copy(alpha = 0x35 / 255f)
+        )
     }
 }

@@ -1,5 +1,6 @@
 package com.winlator.cmod.steam
 
+import com.winlator.cmod.ui.theme.ThemedDialogActionRow
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -220,9 +221,9 @@ internal class SteamTabItem(val key: Int, val label: String, val icon: ImageVect
 
 @Composable internal fun steamDestructiveColors() = ButtonDefaults.buttonColors(containerColor = destructiveColor(), contentColor = Color.White)
 
-/** Button row of a dialog: secondary on the left of the primary, right-aligned like the app's own dialogs. */
-@Composable internal fun SteamDialogButtons(content: @Composable RowScope.() -> Unit) =
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically, content = content)
+@Composable
+internal fun SteamDialogButtons(single: Boolean = false, content: @Composable (Modifier) -> Unit) =
+    ThemedDialogActionRow(single, content)
 
 @Composable private fun steamSecondaryColors() =
     ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface)
@@ -339,5 +340,5 @@ internal class SteamTabItem(val key: Int, val label: String, val icon: ImageVect
  * activity's immersive state, so in landscape opening it brought the status bar back and shoved the layout (the same
  * thing the sheets did). Every Steam dialog goes through this.
  */
-@Composable internal fun SteamDialog(onDismissRequest: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
-    com.winlator.cmod.ui.theme.ThemedDialog(onDismissRequest, modifier) { DialogSystemBarsPolicy(); content() }
+@Composable internal fun SteamDialog(onDismissRequest: () -> Unit, modifier: Modifier = Modifier, cardWidth: Dp? = null, content: @Composable ColumnScope.() -> Unit) =
+    com.winlator.cmod.ui.theme.ThemedDialog(onDismissRequest, modifier, cardWidth) { DialogSystemBarsPolicy(); content() }

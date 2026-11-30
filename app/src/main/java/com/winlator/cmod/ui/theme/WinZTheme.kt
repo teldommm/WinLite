@@ -1,5 +1,9 @@
 package com.winlator.cmod.ui.theme
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import com.winlator.cmod.ui.uiStr
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Row
@@ -245,33 +249,46 @@ fun accentSwitchColors(): SwitchColors {
 fun ThemedDialog(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
+    cardWidth: Dp? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Dialog(onDismissRequest = onDismissRequest) {
-        ThemedDialogSurface(modifier, content)
+        ThemedDialogSurface(modifier, cardWidth, content)
     }
 }
 
-// Title row for every dialog: the title, then the same 1dp dividerColor() line as under
-// "Version" in About, which separates the heading from the dialog's content. Emits into the
-// caller's Column (ThemedDialogSurface / ThemedDialog content), so no Spacer is needed after it.
+// Center the heading independently of the form or list underneath it.
 @Composable
 fun ThemedDialogTitle(
     text: String,
-    leading: (@Composable () -> Unit)? = null
+    leading: (@Composable () -> Unit)? = null,
+    showDivider: Boolean = true
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
         if (leading != null) {
             leading()
             Spacer(Modifier.width(10.dp))
         }
-        Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Text(
+            text,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center
+        )
     }
-    HorizontalDivider(Modifier.padding(vertical = if (isCompactDialogHeight()) 8.dp else 12.dp), color = dividerColor())
+    if (showDivider) {
+        HorizontalDivider(Modifier.padding(vertical = if (isCompactDialogHeight()) 8.dp else 12.dp), color = dividerColor())
+    } else {
+        Spacer(Modifier.height(10.dp))
+    }
 }
 
 // True on short screens — in practice a phone in landscape (~320–420dp tall). Dialogs then
-// trim their vertical padding and grow wider so the same content needs fewer rows.
+// trim their vertical padding and allow wider forms so the same content needs fewer rows.
 @Composable
 fun isCompactDialogHeight(): Boolean = LocalConfiguration.current.screenHeightDp < 480
 
@@ -292,14 +309,19 @@ fun ColumnScope.ThemedDialogScrollBody(
     )
 }
 
-// Same card look as ThemedDialog, without the Compose Dialog wrapper — for call sites
-// that are already hosted inside a native android.app.Dialog (see ThemedAlertHost).
+// The same card surface for Compose dialogs and overlays hosted by an activity.
 @Composable
 fun ThemedDialogSurface(
     modifier: Modifier = Modifier,
+    cardWidth: Dp? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val compact = isCompactDialogHeight()
+    val size = if (cardWidth != null) {
+        Modifier.width(cardWidth)
+    } else {
+        Modifier.widthIn(min = 280.dp, max = if (compact) 440.dp else 420.dp)
+    }
     Surface(
         // Keep the card clear of the status/navigation bars and the camera cutout (the app is
         // edge-to-edge / immersive), with a small margin. This sits before the caller's modifier,
@@ -308,7 +330,7 @@ fun ThemedDialogSurface(
             .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .then(modifier)
-            .widthIn(min = 280.dp, max = if (compact) 560.dp else 420.dp),
+            .then(size),
         shape = WinZShapes.Large,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, hairlineColor())

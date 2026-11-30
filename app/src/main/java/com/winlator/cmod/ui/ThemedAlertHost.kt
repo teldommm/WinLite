@@ -1,5 +1,13 @@
 package com.winlator.cmod.ui
 
+import com.winlator.cmod.ui.theme.DialogButtonTone
+import com.winlator.cmod.ui.theme.TablerIcons
+import com.winlator.cmod.ui.theme.ThemedDialogButton
+import com.winlator.cmod.ui.theme.ThemedDialogActionRow
+import com.winlator.cmod.ui.theme.ThemedDialogMessage
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import com.winlator.cmod.ui.theme.accentCheckboxColors
 import com.winlator.cmod.R
 import androidx.compose.ui.res.stringResource
@@ -14,18 +22,11 @@ import androidx.annotation.DrawableRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,15 +38,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -66,11 +62,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.winlator.cmod.ui.theme.ThemedDialogSurface
 import com.winlator.cmod.ui.theme.WinZOverlayTheme
-import com.winlator.cmod.ui.theme.controlAccentColor
-import com.winlator.cmod.ui.theme.destructiveColor
 import java.util.function.Consumer
 import com.winlator.cmod.ui.theme.WinZShapes
-import com.winlator.cmod.ui.theme.hairlineColor
 import com.winlator.cmod.ui.theme.dividerColor
 
 // Native bridge so plain Java call sites (component/driver/runtime delete confirmations,
@@ -100,32 +93,39 @@ object ThemedAlertHost {
         onConfirm: Runnable,
         destructive: Boolean = false
     ) {
-        showOverlay(activity) { dismiss ->
-            DialogBody(title, message) {
-                OutlinedButton(
-                    onClick = dismiss,
-                    colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface),
-                    border = BorderStroke(1.dp, hairlineColor())
-                ) { Text(stringResource(R.string.cancel)) }
-                Button(
-                    onClick = { dismiss(); onConfirm.run() },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (destructive) destructiveColor() else controlAccentColor(),
-                        contentColor = Color.White
-                    )
-                ) { Text(confirmLabel) }
+        showOverlay(activity, 320.dp) { dismiss ->
+            DialogBody(title, message)
+            ThemedDialogActionRow { button ->
+                ThemedDialogButton(stringResource(R.string.cancel), button, onClick = dismiss)
+                ThemedDialogButton(
+                    confirmLabel, button,
+                    if (destructive) DialogButtonTone.Destructive else DialogButtonTone.Accent
+                ) {
+                    dismiss()
+                    onConfirm.run()
+                }
             }
         }
     }
 
     @JvmStatic
     fun info(activity: AppCompatActivity, title: String, message: String) {
-        showOverlay(activity) { dismiss ->
-            DialogBody(title, message) {
-                Button(
-                    onClick = dismiss,
-                    colors = ButtonDefaults.buttonColors(containerColor = controlAccentColor(), contentColor = Color.White)
-                ) { Text(stringResource(R.string.ok)) }
+        showInfo(activity, title, message, null)
+    }
+
+    @JvmStatic
+    fun requiredInfo(activity: AppCompatActivity, message: String, onConfirm: Runnable) {
+        showInfo(activity, null, message, onConfirm)
+    }
+
+    private fun showInfo(activity: AppCompatActivity, title: String?, message: String, onConfirm: Runnable?) {
+        showOverlay(activity, 300.dp, dismissible = onConfirm == null) { dismiss ->
+            DialogBody(title, message)
+            ThemedDialogActionRow(single = true) { button ->
+                ThemedDialogButton(stringResource(R.string.ok), button, DialogButtonTone.Accent) {
+                    dismiss()
+                    onConfirm?.run()
+                }
             }
         }
     }
@@ -142,33 +142,9 @@ object ThemedAlertHost {
         confirmLabel: String,
         onConfirm: Consumer<String>
     ) {
-        showOverlay(activity) { dismiss ->
-            var value by remember { mutableStateOf(initialValue) }
-            ThemedDialogTitle(title)
-            ThemedDialogScrollBody {
-                OutlinedTextField(
-                    value = value,
-                    onValueChange = { value = it },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            Spacer(Modifier.height(18.dp))
-            Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
-                    onClick = dismiss,
-                    colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface),
-                    border = BorderStroke(1.dp, hairlineColor())
-                ) { Text(stringResource(R.string.cancel)) }
-                Button(
-                    onClick = { dismiss(); onConfirm.accept(value) },
-                    colors = ButtonDefaults.buttonColors(containerColor = controlAccentColor(), contentColor = Color.White)
-                ) { Text(confirmLabel) }
-            }
-        }
+        showPrompt(activity, title, null, initialValue, confirmLabel, onConfirm)
     }
 
-    // prompt() with a short explanatory line under the title (what the field accepts).
     @JvmStatic
     fun prompt(
         activity: AppCompatActivity,
@@ -178,12 +154,25 @@ object ThemedAlertHost {
         confirmLabel: String,
         onConfirm: Consumer<String>
     ) {
-        showOverlay(activity) { dismiss ->
+        showPrompt(activity, title, message, initialValue, confirmLabel, onConfirm)
+    }
+
+    private fun showPrompt(
+        activity: AppCompatActivity,
+        title: String,
+        message: String?,
+        initialValue: String,
+        confirmLabel: String,
+        onConfirm: Consumer<String>
+    ) {
+        showOverlay(activity, 340.dp) { dismiss ->
             var value by remember { mutableStateOf(initialValue) }
-            ThemedDialogTitle(title)
+            ThemedDialogTitle(title, showDivider = false)
             ThemedDialogScrollBody {
-                Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(12.dp))
+                if (message != null) {
+                    ThemedDialogMessage(message)
+                    Spacer(Modifier.height(12.dp))
+                }
                 OutlinedTextField(
                     value = value,
                     onValueChange = { value = it },
@@ -191,32 +180,26 @@ object ThemedAlertHost {
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            Spacer(Modifier.height(18.dp))
-            Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
-                    onClick = dismiss,
-                    colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface),
-                    border = BorderStroke(1.dp, hairlineColor())
-                ) { Text(stringResource(R.string.cancel)) }
-                Button(
-                    onClick = { dismiss(); onConfirm.accept(value) },
-                    colors = ButtonDefaults.buttonColors(containerColor = controlAccentColor(), contentColor = Color.White)
-                ) { Text(confirmLabel) }
+            Spacer(Modifier.height(16.dp))
+            ThemedDialogActionRow { button ->
+                ThemedDialogButton(stringResource(R.string.cancel), button, onClick = dismiss)
+                ThemedDialogButton(confirmLabel, button, DialogButtonTone.Accent) {
+                    dismiss()
+                    onConfirm.accept(value)
+                }
             }
         }
     }
 
-    // One option among several, e.g. Replace/Rename for a paste conflict. destructive tints the
-    // row's label with the theme's error color (e.g. an overwrite that can't be undone).
-    // destructive is last (default) so @JvmOverloads can offer a 2-arg overload from Java.
+    // One option among several, e.g. Replace/Rename for a paste conflict.
+    // The first destructive option receives the red fill.
     class Option @JvmOverloads constructor(
         val label: String,
         val onClick: Runnable,
         val destructive: Boolean = false
     )
 
-    // Message plus a stack of full-width option rows, with a separate Cancel button below —
-    // for choices that aren't a plain yes/no (e.g. "File Conflict": Replace / Rename / Cancel).
+    // Scroll the options independently of the fixed Cancel action.
     @JvmStatic
     @JvmOverloads
     fun choice(
@@ -224,47 +207,26 @@ object ThemedAlertHost {
         title: String,
         message: String,
         options: List<Option>,
-        cancelLabel: String = activity.getString(R.string.cancel),
-        accentCancel: Boolean = false,
-        filledOptions: Boolean = false
+        cancelLabel: String = activity.getString(R.string.cancel)
     ) {
-        showOverlay(activity) { dismiss ->
-            ThemedDialogTitle(title)
+        showOverlay(activity, 340.dp) { dismiss ->
+            ThemedDialogTitle(title, showDivider = false)
+            val destructiveIndex = options.indexOfFirst { it.destructive }
             ThemedDialogScrollBody(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(message, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 8.dp))
-                options.forEach { option ->
-                    Surface(
-                        onClick = { dismiss(); option.onClick.run() },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = WinZShapes.Medium,
-                        color = when {
-                            !filledOptions -> MaterialTheme.colorScheme.surfaceVariant
-                            option.destructive -> destructiveColor()
-                            else -> controlAccentColor()
-                        },
-                        contentColor = when {
-                            filledOptions -> Color.White
-                            option.destructive -> MaterialTheme.colorScheme.error
-                            else -> MaterialTheme.colorScheme.onSurface
-                        }
+                ThemedDialogMessage(message, modifier = Modifier.padding(bottom = 6.dp))
+                options.forEachIndexed { index, option ->
+                    ThemedDialogButton(
+                        option.label,
+                        Modifier.fillMaxWidth(),
+                        if (index == destructiveIndex) DialogButtonTone.Destructive else DialogButtonTone.Neutral
                     ) {
-                        Box(Modifier.padding(vertical = 12.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Text(option.label, fontWeight = FontWeight.Medium)
-                        }
+                        dismiss()
+                        option.onClick.run()
                     }
                 }
             }
-            Spacer(Modifier.height(14.dp))
-            Row(Modifier.align(Alignment.End)) {
-                OutlinedButton(
-                    onClick = dismiss,
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = if (accentCancel) controlAccentColor() else MaterialTheme.colorScheme.onSurface
-                    ),
-                    border = BorderStroke(1.dp, hairlineColor())
-                ) { Text(cancelLabel) }
-            }
+            Spacer(Modifier.height(8.dp))
+            ThemedDialogButton(cancelLabel, Modifier.fillMaxWidth(), onClick = dismiss)
         }
     }
 
@@ -285,21 +247,20 @@ object ThemedAlertHost {
     // the required items list) — Java call sites pass null explicitly when there's no title.
     @JvmStatic
     fun actions(activity: AppCompatActivity, title: String?, items: List<ActionItem>) {
-        showOverlay(activity) { dismiss ->
-            // With a title the divider sits under it (like every dialog); the rows are then
-            // not split by lines. Untitled menus keep the lines between rows.
-            if (title != null) ThemedDialogTitle(title)
+        showOverlay(activity, 340.dp) { dismiss ->
+            if (title != null) ThemedDialogTitle(title, showDivider = false)
             // Scrolls when the list is longer than the screen (e.g. many containers in landscape).
-            ThemedDialogScrollBody {
+            ThemedDialogScrollBody(verticalArrangement = Arrangement.spacedBy(if (title == null) 0.dp else 4.dp)) {
                 items.forEachIndexed { index, item ->
                     Surface(
                         onClick = { dismiss(); item.onClick.run() },
                         modifier = Modifier.fillMaxWidth(),
-                        color = Color.Transparent,
+                        shape = WinZShapes.Small,
+                        color = if (title == null) Color.Transparent else MaterialTheme.colorScheme.surfaceVariant,
                         contentColor = if (item.destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 13.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 13.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (item.iconRes != 0) {
@@ -312,12 +273,27 @@ object ThemedAlertHost {
                                     modifier = Modifier.padding(end = 14.dp).size(24.dp)
                                 )
                             }
-                            Text(item.label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            Text(
+                                item.label,
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium
+                            )
+                            if (title != null) {
+                                Spacer(Modifier.width(8.dp))
+                                Icon(TablerIcons.ChevronRight, null, Modifier.size(18.dp))
+                            }
                         }
                     }
                     if (title == null && index != items.lastIndex) {
                         HorizontalDivider(color = dividerColor())
                     }
+                }
+            }
+            if (title != null) {
+                Spacer(Modifier.height(14.dp))
+                ThemedDialogActionRow(single = true) { button ->
+                    ThemedDialogButton(stringResource(R.string.cancel), button, onClick = dismiss)
                 }
             }
         }
@@ -340,55 +316,56 @@ object ThemedAlertHost {
         onConfirm: Consumer<List<Int>>,
         initiallyChecked: List<Boolean> = emptyList()
     ) {
-        showOverlay(activity) { dismiss ->
-            ThemedDialogTitle(title)
+        showOverlay(activity, 380.dp) { dismiss ->
+            ThemedDialogTitle(title, showDivider = false)
             val checked = remember {
                 mutableStateListOf(*Array(entries.size) { i -> initiallyChecked.getOrElse(i) { false } })
             }
-            // weight(fill = false): the list gets only the height left after the title and the
-            // buttons, so on a landscape phone it shrinks (and scrolls) instead of pushing the
-            // buttons off the card. heightIn still caps it on tall screens.
-            LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 280.dp)) {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 280.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 items(entries.size) { index ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(
-                                indication = null,
-                                interactionSource = remember { MutableInteractionSource() }
-                            ) { checked[index] = !checked[index] }
-                            .padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = WinZShapes.Small
                     ) {
-                        Checkbox(
-                            checked = checked[index],
-                            onCheckedChange = { checked[index] = it },
-                            colors = accentCheckboxColors()
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(entries[index], style = MaterialTheme.typography.bodyMedium)
+                        Row(
+                            modifier = Modifier
+                                .toggleable(
+                                    value = checked[index],
+                                    role = Role.Checkbox,
+                                    onValueChange = { checked[index] = it }
+                                )
+                                .heightIn(min = 48.dp)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(entries[index], Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            Spacer(Modifier.width(8.dp))
+                            Checkbox(checked[index], onCheckedChange = null, colors = accentCheckboxColors())
+                        }
                     }
                 }
             }
             Spacer(Modifier.height(14.dp))
-            Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
-                    onClick = dismiss,
-                    colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface),
-                    border = BorderStroke(1.dp, hairlineColor())
-                ) { Text(stringResource(R.string.cancel)) }
-                Button(
-                    onClick = {
-                        dismiss()
-                        onConfirm.accept(checked.indices.filter { checked[it] })
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = controlAccentColor(), contentColor = Color.White)
-                ) { Text(confirmLabel) }
+            ThemedDialogActionRow { button ->
+                ThemedDialogButton(stringResource(R.string.cancel), button, onClick = dismiss)
+                ThemedDialogButton(confirmLabel, button, DialogButtonTone.Accent) {
+                    dismiss()
+                    onConfirm.accept(checked.indices.filter { checked[it] })
+                }
             }
         }
     }
 
-    private fun showOverlay(activity: AppCompatActivity, content: @Composable ColumnScope.(dismiss: () -> Unit) -> Unit) {
+    private fun showOverlay(
+        activity: AppCompatActivity,
+        width: Dp,
+        dismissible: Boolean = true,
+        content: @Composable ColumnScope.(dismiss: () -> Unit) -> Unit
+    ) {
         val root = activity.findViewById<ViewGroup>(android.R.id.content)
         lateinit var composeView: ComposeView
         composeView = ComposeView(activity).apply {
@@ -409,7 +386,7 @@ object ThemedAlertHost {
                     val dismiss: () -> Unit = { visibleState.targetState = false }
                     // System back closes this overlay instead of reaching the screen behind it
                     // (it lives in the activity's own view tree, not a Dialog window).
-                    BackHandler(enabled = visibleState.targetState) { dismiss() }
+                    BackHandler(enabled = visibleState.targetState) { if (dismissible) dismiss() }
                     AnimatedVisibility(
                         visibleState = visibleState,
                         enter = WinZMotion.dialogScrimEnter(),
@@ -422,7 +399,7 @@ object ThemedAlertHost {
                                 .clickable(
                                     indication = null,
                                     interactionSource = remember { MutableInteractionSource() },
-                                    onClick = dismiss
+                                    onClick = { if (dismissible) dismiss() }
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
@@ -431,7 +408,10 @@ object ThemedAlertHost {
                                 enter = WinZMotion.dialogCardEnter(),
                                 exit = WinZMotion.dialogCardExit()
                             ) {
-                                ThemedDialogSurface(modifier = Modifier.clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {}) {
+                                ThemedDialogSurface(
+                                    modifier = Modifier.clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {},
+                                    cardWidth = width
+                                ) {
                                     content(dismiss)
                                 }
                             }
@@ -458,17 +438,8 @@ object ThemedAlertHost {
 }
 
 @Composable
-private fun ColumnScope.DialogBody(
-    title: String,
-    message: String,
-    buttons: @Composable () -> Unit
-) {
-    ThemedDialogTitle(title)
-    ThemedDialogScrollBody {
-        Text(message, style = MaterialTheme.typography.bodyMedium)
-    }
-    Spacer(Modifier.height(18.dp))
-    Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        buttons()
-    }
+private fun ColumnScope.DialogBody(title: String?, message: String) {
+    if (title != null) ThemedDialogTitle(title, showDivider = false)
+    ThemedDialogScrollBody { ThemedDialogMessage(message) }
+    Spacer(Modifier.height(16.dp))
 }

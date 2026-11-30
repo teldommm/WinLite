@@ -1,12 +1,12 @@
 package com.winlator.cmod.ui.settings
 
+import com.winlator.cmod.ui.theme.ThemedDialogActionRow
 import com.winlator.cmod.ui.theme.accentCheckboxColors
 import com.winlator.cmod.R
 import com.winlator.cmod.ui.uiStr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -143,13 +143,15 @@ internal fun VulkanExtensionsDialog(
             }
         }
         Spacer(Modifier.height(14.dp))
-        Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        ThemedDialogActionRow { button ->
             OutlinedButton(
+                modifier = button,
                 onClick = onDismiss,
                 colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface),
                 border = BorderStroke(1.dp, hairlineColor())
             ) { Text(uiStr(R.string.cancel)) }
             Button(
+                modifier = button,
                 onClick = {
                     val known = extensions.toSet()
                     val disabledNow = extensions.filter { enabled[it] != true } +

@@ -790,11 +790,11 @@ public class XServerDisplayActivity extends AppCompatActivity {
                     setupXEnvironment();
                 } catch (IOException e) {
                     Log.e("XServerDisplayActivity", "Cannot load OpenGL driver " + getSelectedOpenGLDriver(), e);
-                    runOnUiThread(() -> new androidx.appcompat.app.AlertDialog.Builder(this)
-                            .setMessage(getString(R.string.opengl_driver_launch_failed, getSelectedOpenGLDriver()))
-                            .setCancelable(false)
-                            .setPositiveButton(R.string.ok, (dialog, which) -> exit())
-                            .show());
+                    runOnUiThread(() -> ThemedAlertHost.requiredInfo(
+                            this,
+                            getString(R.string.opengl_driver_launch_failed, getSelectedOpenGLDriver()),
+                            this::exit
+                    ));
                 } catch (PackageManager.NameNotFoundException e) {
                     throw new RuntimeException(e);
                 }

@@ -1,5 +1,6 @@
 package com.winlator.cmod.ui.settings
 
+import com.winlator.cmod.ui.theme.ThemedDialogActionRow
 import com.winlator.cmod.ui.theme.WinZSpinner
 import com.winlator.cmod.R
 import com.winlator.cmod.ui.uiStr
@@ -197,8 +198,7 @@ private fun removeContainer(activity: AppCompatActivity, id: Int, refresh: () ->
                     })
                 } + ThemedAlertHost.Option(uiStr(R.string.ui_delete_games_with_container), Runnable {
                     doRemove()
-                }, destructive = true),
-                filledOptions = true
+                }, destructive = true)
             )
         },
         destructive = true
@@ -488,13 +488,15 @@ private fun ContainerPropertiesDialog(container: Container, onDismiss: () -> Uni
             }
         }
         Spacer(Modifier.height(18.dp))
-        Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        ThemedDialogActionRow { button ->
             OutlinedButton(
+                modifier = button,
                 onClick = onDismiss,
                 colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface),
                 border = BorderStroke(1.dp, hairlineColor())
             ) { Text(uiStr(R.string.ui_close)) }
             Button(
+                modifier = button,
                 enabled = !clearing,
                 onClick = {
                     if (!clearing) {

@@ -1,5 +1,7 @@
 package com.winlator.cmod.steam
 
+import com.winlator.cmod.ui.theme.ThemedDialogMessage
+import com.winlator.cmod.ui.theme.ThemedDialogScrollBody
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -82,10 +84,10 @@ class StoreSettingsActivity : ImmersiveSteamActivity() {
                     }
                 }
             }
-            if (help.isNotBlank()) SteamDialog(onDismissRequest = { help = "" }) {
-                Text(help, style = MaterialTheme.typography.bodyMedium)
+            if (help.isNotBlank()) SteamDialog(onDismissRequest = { help = "" }, cardWidth = 300.dp) {
+                ThemedDialogScrollBody { ThemedDialogMessage(help) }
                 Spacer(Modifier.height(12.dp))
-                SteamDialogButtons { SteamPrimaryButton(uiStr(R.string.ui_close)) { help = "" } }
+                SteamDialogButtons(single = true) { button -> SteamPrimaryButton(uiStr(R.string.ui_close), button) { help = "" } }
             }
             if (showFolder) SteamDialog(onDismissRequest = { showFolder = false }) {
                 ThemedDialogTitle(uiStr(R.string.steam_store_location))
@@ -94,12 +96,12 @@ class StoreSettingsActivity : ImmersiveSteamActivity() {
                 Text(uiStr(R.string.steam_folder_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))
                 val canChangeFolder = !SteamSession.downloading && !SteamSession.gameActive && SteamSession.installRequestId == 0
-                SteamDialogButtons {
-                    SteamSecondaryButton(uiStr(R.string.steam_default_folder), enabled = canChangeFolder) {
+                SteamDialogButtons { button ->
+                    SteamSecondaryButton(uiStr(R.string.steam_default_folder), button, enabled = canChangeFolder) {
                         showFolder = false
                         updateFolder(null)
                     }
-                    SteamPrimaryButton(uiStr(R.string.steam_choose_folder), enabled = canChangeFolder) {
+                    SteamPrimaryButton(uiStr(R.string.steam_choose_folder), button, enabled = canChangeFolder) {
                         showFolder = false
                         // SteamStorage adds WinLiteSteam to the selected folder.
                         val start = File(folder).takeIf { it.name == "WinLiteSteam" }?.parentFile

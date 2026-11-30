@@ -1,5 +1,6 @@
 package com.winlator.cmod.ui.settings
 
+import com.winlator.cmod.ui.theme.ThemedDialogActionRow
 import com.winlator.cmod.ui.theme.WinZMotion
 import com.winlator.cmod.ui.theme.accentCheckboxColors
 import com.winlator.cmod.R
@@ -354,13 +355,15 @@ private fun MultiEnvironmentChoice(options: List<String>, value: String, onChang
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ThemedDialogActionRow { button ->
                 OutlinedButton(
+                    modifier = button,
                     onClick = { open = false },
                     colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface),
                     border = BorderStroke(1.dp, hairlineColor())
                 ) { Text(uiStr(R.string.cancel)) }
                 Button(
+                    modifier = button,
                     onClick = {
                         // Keep the options' canonical order (not click order); values that aren't
                         // in the option list (typed by hand earlier) are kept at the end.
@@ -457,13 +460,15 @@ private fun AddEnvironmentVariableDialog(
             }
         }
         Spacer(Modifier.height(18.dp))
-        Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        ThemedDialogActionRow { button ->
             OutlinedButton(
+                modifier = button,
                 onClick = onDismiss,
                 colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface),
                 border = BorderStroke(1.dp, hairlineColor())
             ) { Text(uiStr(R.string.cancel)) }
             Button(
+                modifier = button,
                 onClick = { onAdd(toAdd) },
                 enabled = toAdd.isNotEmpty(),
                 colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.White)

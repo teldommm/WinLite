@@ -1,5 +1,7 @@
 package com.winlator.cmod.ui
 
+import com.winlator.cmod.ui.theme.ThemedDialogActionRow
+import com.winlator.cmod.ui.theme.ThemedDialogButton
 import com.winlator.cmod.ui.theme.DialogScrimColor
 import com.winlator.cmod.ui.theme.WinZMotion
 import androidx.activity.compose.BackHandler
@@ -32,10 +34,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -203,12 +203,9 @@ private fun AboutDialogContent(onDismiss: () -> Unit) {
             Text(linkText("longjunyu2's ", "(GLIBC Fork)" to "https://github.com/longjunyu2/winlator/tree/use-glibc-instead-of-proot"))
 
             Spacer(Modifier.height(16.dp))
-            OutlinedButton(
-                onClick = onDismiss,
-                modifier = Modifier.align(Alignment.End),
-                colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface),
-                border = BorderStroke(1.dp, hairlineColor())
-            ) { Text(stringResource(R.string.ui_close)) }
+            ThemedDialogActionRow(single = true) { button ->
+                ThemedDialogButton(stringResource(R.string.ui_close), button, onClick = onDismiss)
+            }
         }
     }
 }

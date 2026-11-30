@@ -1,22 +1,18 @@
 package com.winlator.cmod.ui
 
+import com.winlator.cmod.ui.theme.DialogButtonTone
+import com.winlator.cmod.ui.theme.ThemedDialogActionRow
+import com.winlator.cmod.ui.theme.ThemedDialogButton
+import com.winlator.cmod.ui.theme.ThemedDialogMessage
+import com.winlator.cmod.ui.theme.ThemedDialogScrollBody
 import com.winlator.cmod.ui.theme.WinZProgressBar
-import com.winlator.cmod.ui.theme.TablerIcons
 import android.view.ViewGroup
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.winlator.cmod.ui.theme.ThemedDialog
 import com.winlator.cmod.ui.theme.ThemedDialogTitle
-import com.winlator.cmod.ui.theme.destructiveColor
-import com.winlator.cmod.ui.theme.hairlineColor
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.ComposeView
@@ -43,27 +39,28 @@ object ConfirmActionDialog {
             var busy by remember { mutableStateOf(false) }
             var error by remember { mutableStateOf("") }
             val scope = rememberCoroutineScope()
-            ThemedDialog(onDismissRequest = { if (!busy) close() }) {
+            ThemedDialog(onDismissRequest = { if (!busy) close() }, cardWidth = 320.dp) {
                 com.winlator.cmod.ui.theme.DialogSystemBarsPolicy()
-                ThemedDialogTitle(title, leading = { Icon(TablerIcons.Trash, null, tint = destructiveColor()) })
-                Text(message, style = MaterialTheme.typography.bodyMedium)
-                if (busy) { Spacer(Modifier.height(10.dp)); WinZProgressBar(null) }
-                if (error.isNotBlank()) { Spacer(Modifier.height(8.dp)); Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                ThemedDialogTitle(title, showDivider = false)
+                ThemedDialogScrollBody {
+                    ThemedDialogMessage(message)
+                    if (busy) { Spacer(Modifier.height(10.dp)); WinZProgressBar(null) }
+                    if (error.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        ThemedDialogMessage(error, color = MaterialTheme.colorScheme.error)
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(
-                        enabled = !busy, onClick = close,
-                        colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface),
-                        border = BorderStroke(1.dp, hairlineColor())
-                    ) { Text(uiStr(R.string.steam_ui_cancel)) }
-                    Button(enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = destructiveColor(), contentColor = Color.White), onClick = {
+                ThemedDialogActionRow { button ->
+                    ThemedDialogButton(uiStr(R.string.steam_ui_cancel), button, enabled = !busy, onClick = close)
+                    ThemedDialogButton(confirm, button, DialogButtonTone.Destructive, enabled = !busy) {
                         busy = true
                         scope.launch {
                             val result = withContext(Dispatchers.IO) { runCatching { action.run() } }
                             busy = false
                             result.onSuccess { close(); if (!activity.isFinishing && !activity.isDestroyed) success.run() }.onFailure { error = it.message.orEmpty() }
                         }
-                    }) { Text(confirm) }
+                    }
                 }
             }
         } }

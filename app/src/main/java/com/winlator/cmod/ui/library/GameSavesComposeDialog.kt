@@ -1,5 +1,10 @@
 package com.winlator.cmod.ui.library
 
+import androidx.compose.ui.text.style.TextAlign
+import com.winlator.cmod.ui.theme.ThemedDialogActionRow
+import com.winlator.cmod.ui.theme.ThemedDialogButton
+import com.winlator.cmod.ui.theme.DialogButtonTone
+import com.winlator.cmod.ui.theme.ThemedDialogTitle
 import com.winlator.cmod.ui.theme.WinZSpinner
 import androidx.compose.ui.res.stringResource
 import com.winlator.cmod.ui.theme.DialogScrimColor
@@ -37,7 +42,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -56,12 +60,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.winlator.cmod.MainActivity
@@ -75,7 +77,6 @@ import com.winlator.cmod.ui.theme.ThemedDialogSurface
 import com.winlator.cmod.ui.theme.WinZOverlayTheme
 import com.winlator.cmod.ui.theme.WinZShapes
 import com.winlator.cmod.ui.theme.accentSwitchColors
-import com.winlator.cmod.ui.theme.controlAccentColor
 import com.winlator.cmod.ui.theme.dividerColor
 import com.winlator.cmod.ui.theme.hairlineColor
 import kotlinx.coroutines.Dispatchers
@@ -290,14 +291,15 @@ private fun ColumnScope.GameSavesPanel(
         loading = false
     }
 
-    Text(stringResource(R.string.ui_backup), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+    ThemedDialogTitle(stringResource(R.string.ui_backup), showDivider = false)
     Text(
         shortcut.name,
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(top = 2.dp)
+        modifier = Modifier.fillMaxWidth(),
+        textAlign = TextAlign.Center
     )
     HorizontalDivider(Modifier.padding(vertical = 12.dp), color = dividerColor())
 
@@ -438,18 +440,11 @@ private fun ColumnScope.GameSavesPanel(
         }
     }
 
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        SavesOutlinedButton(stringResource(R.string.ui_close), Modifier.weight(1f), enabled = !busy) { onClose() }
-        SavesOutlinedButton(stringResource(R.string.ui_restore), Modifier.weight(1f), enabled = !busy && latest != null) { restoreNow() }
-        Button(
-            onClick = { backupNow() },
-            modifier = Modifier.weight(1f),
-            enabled = !busy && !loading,
-            colors = ButtonDefaults.buttonColors(containerColor = controlAccentColor(), contentColor = Color.White)
-        ) { Text(stringResource(R.string.ui_back_up)) }
+    Spacer(Modifier.height(12.dp))
+    ThemedDialogActionRow { button ->
+        ThemedDialogButton(stringResource(R.string.ui_close), button, enabled = !busy, onClick = onClose)
+        ThemedDialogButton(stringResource(R.string.ui_restore), button, enabled = !busy && latest != null) { restoreNow() }
+        ThemedDialogButton(stringResource(R.string.ui_back_up), button, DialogButtonTone.Accent, enabled = !busy && !loading) { backupNow() }
     }
 }
 

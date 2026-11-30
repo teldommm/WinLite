@@ -140,7 +140,8 @@ internal class SteamDetailController(
                     contentAlignment = androidx.compose.ui.Alignment.Center
                 ) {
                     com.winlator.cmod.ui.theme.ThemedDialogSurface(
-                        modifier = androidx.compose.ui.Modifier.clickable { }
+                        modifier = androidx.compose.ui.Modifier.clickable { },
+                        cardWidth = 380.dp
                     ) {
                         SteamPlaySetup(appId, play, done = { shortcut ->
                             dismiss()

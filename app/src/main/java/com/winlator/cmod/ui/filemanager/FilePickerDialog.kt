@@ -1,5 +1,9 @@
 package com.winlator.cmod.ui.filemanager
 
+import com.winlator.cmod.ui.theme.ThemedDialogActionRow
+import com.winlator.cmod.ui.theme.ThemedDialogButton
+import com.winlator.cmod.ui.theme.DialogButtonTone
+import com.winlator.cmod.ui.theme.ThemedDialogTitle
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -48,7 +52,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -403,14 +406,7 @@ private fun ColumnScope.FilePickerPanel(
     }
     val hasAccess = remember(refreshTick) { hasStorageAccess() }
 
-    Text(
-        title,
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.SemiBold,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis
-    )
-    Spacer(Modifier.size(10.dp))
+    ThemedDialogTitle(title, showDivider = false)
 
     // More than one storage (an SD card or USB drive is present): pick which one to browse.
     if (state.roots.size > 1) {
@@ -535,24 +531,14 @@ private fun ColumnScope.FilePickerPanel(
     if (folderMode) {
         // The folder being shown is the one that gets picked.
         Spacer(Modifier.size(10.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(
-                onClick = onClose,
-                modifier = Modifier.weight(1f),
-                shape = WinZShapes.Medium
-            ) {
-                Text(uiStr(R.string.cancel))
-            }
-            Spacer(Modifier.width(10.dp))
-            Button(
-                onClick = { onPick(state.dir) },
-                modifier = Modifier.weight(1f),
-                enabled = hasAccess && state.dir.canRead(),
-                shape = WinZShapes.Medium,
-                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.White)
-            ) {
-                Text(uiStr(R.string.ui_select_this_folder), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+        ThemedDialogActionRow { button ->
+            ThemedDialogButton(uiStr(R.string.cancel), button, onClick = onClose)
+            ThemedDialogButton(
+                uiStr(R.string.ui_select_this_folder),
+                button,
+                DialogButtonTone.Accent,
+                enabled = hasAccess && state.dir.canRead()
+            ) { onPick(state.dir) }
         }
     } else {
         Row(
@@ -575,12 +561,8 @@ private fun ColumnScope.FilePickerPanel(
             )
         }
         Spacer(Modifier.size(10.dp))
-        OutlinedButton(
-            onClick = onClose,
-            modifier = Modifier.fillMaxWidth(),
-            shape = WinZShapes.Medium
-        ) {
-            Text(uiStr(R.string.cancel))
+        ThemedDialogActionRow(single = true) { button ->
+            ThemedDialogButton(uiStr(R.string.cancel), button, onClick = onClose)
         }
     }
 }

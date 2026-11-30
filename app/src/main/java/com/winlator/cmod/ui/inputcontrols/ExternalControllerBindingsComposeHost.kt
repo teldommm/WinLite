@@ -1,5 +1,6 @@
 package com.winlator.cmod.ui.inputcontrols
 
+import com.winlator.cmod.ui.theme.ThemedDialogActionRow
 import com.winlator.cmod.ui.theme.WinZMotion
 import com.winlator.cmod.ui.theme.ThemedDialogTitle
 import android.content.Context
@@ -269,8 +270,9 @@ private fun ExternalControllerBindingsScreen(
                 }
             }
             Spacer(Modifier.height(14.dp))
-            Row(Modifier.align(Alignment.End)) {
+            ThemedDialogActionRow(single = true) { button ->
                 OutlinedButton(
+                    modifier = button,
                     onClick = { editingKey = null },
                     colors = ButtonDefaults.outlinedButtonColors(
                         containerColor = MaterialTheme.colorScheme.surfaceVariant,

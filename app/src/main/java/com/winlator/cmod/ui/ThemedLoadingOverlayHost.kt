@@ -1,5 +1,9 @@
 package com.winlator.cmod.ui
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.text.style.TextAlign
 import com.winlator.cmod.ui.theme.WinZSpinner
 import com.winlator.cmod.ui.theme.DialogScrimColor
 import android.app.Activity
@@ -11,7 +15,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -107,15 +110,15 @@ internal fun LoadingOverlayContent(message: String) {
 
 @Composable
 private fun LoadingCard(message: String) {
-    ThemedDialogSurface {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            WinZSpinner(60.dp, 5.dp, color = controlAccentColor())
-            Spacer(Modifier.width(16.dp))
+    ThemedDialogSurface(cardWidth = 280.dp) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 message,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center
             )
+            Spacer(Modifier.height(16.dp))
+            WinZSpinner(34.dp, 3.dp, color = controlAccentColor())
         }
     }
 }

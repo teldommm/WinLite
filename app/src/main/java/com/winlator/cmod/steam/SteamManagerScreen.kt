@@ -1,5 +1,7 @@
 package com.winlator.cmod.steam
 
+import com.winlator.cmod.ui.theme.ThemedDialogMessage
+import com.winlator.cmod.ui.theme.ThemedDialogScrollBody
 import com.winlator.cmod.ui.uiStr
 
 import android.widget.ImageView
@@ -286,13 +288,13 @@ private fun SteamDownloadsScreen(state: SteamUiSnapshot, openGame: (Int) -> Unit
         }
     }
     if (confirmRemove && state.id > 0 && !installed && !state.downloading) {
-        SteamDialog(onDismissRequest = { confirmRemove = false }) {
-            com.winlator.cmod.ui.theme.ThemedDialogTitle(uiStr(R.string.steam_download_cancel_delete))
-            Text(uiStr(R.string.steam_download_cancel_confirm), style = MaterialTheme.typography.bodyMedium)
+        SteamDialog(onDismissRequest = { confirmRemove = false }, cardWidth = 320.dp) {
+            com.winlator.cmod.ui.theme.ThemedDialogTitle(uiStr(R.string.steam_download_cancel_delete), showDivider = false)
+            ThemedDialogScrollBody { ThemedDialogMessage(uiStr(R.string.steam_download_cancel_confirm)) }
             Spacer(Modifier.height(12.dp))
-            SteamDialogButtons {
-                SteamSecondaryButton(uiStr(R.string.steam_ui_cancel)) { confirmRemove = false }
-                SteamPrimaryButton(uiStr(R.string.steam_download_cancel_delete), destructive = true) {
+            SteamDialogButtons { button ->
+                SteamSecondaryButton(uiStr(R.string.steam_ui_cancel), button) { confirmRemove = false }
+                SteamPrimaryButton(uiStr(R.string.steam_download_cancel_delete), button, destructive = true) {
                     confirmRemove = false
                     SteamSession.discardPaused(state.id)
                 }

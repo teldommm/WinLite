@@ -113,14 +113,16 @@ fun SteamNativeCloudPanel(id: Int, container: Container, close: () -> Unit, onBa
                             if (transferError.isNotBlank()) Text(transferError, color = MaterialTheme.colorScheme.error)
                         }
                     }
-                    SteamDialogButtons {
+                    val canTransfer = direction != null && !previewLoading && previewError.isBlank() &&
+                        result.isBlank() && transferError.isBlank() && !transferring && needsTransfer > 0
+                    SteamDialogButtons(single = if (direction == null) onBackup == null else !canTransfer) { button ->
                         if (direction == null) {
-                            if (onBackup != null) SteamSecondaryButton(uiStr(R.string.steam_cloud_backup), onClick = onBackup)
-                            SteamPrimaryButton(uiStr(R.string.ui_close), onClick = close)
+                            if (onBackup != null) SteamSecondaryButton(uiStr(R.string.steam_cloud_backup), button, onClick = onBackup)
+                            SteamPrimaryButton(uiStr(R.string.ui_close), button, onClick = close)
                         } else {
-                            SteamSecondaryButton(if (result.isNotBlank()) uiStr(R.string.ui_close) else uiStr(R.string.steam_ui_back), enabled = !transferring) { if (result.isNotBlank()) close() else direction = null }
-                            if (!previewLoading && previewError.isBlank() && result.isBlank() && transferError.isBlank() && !transferring && needsTransfer > 0) {
-                                SteamPrimaryButton(uiStr(if (direction == SteamNativeCloud.Direction.Download) R.string.steam_cloud_apply_download else R.string.steam_cloud_confirm_upload), onClick = {
+                            SteamSecondaryButton(if (result.isNotBlank()) uiStr(R.string.ui_close) else uiStr(R.string.steam_ui_back), button, enabled = !transferring) { if (result.isNotBlank()) close() else direction = null }
+                            if (canTransfer) {
+                                SteamPrimaryButton(uiStr(if (direction == SteamNativeCloud.Direction.Download) R.string.steam_cloud_apply_download else R.string.steam_cloud_confirm_upload), button, onClick = {
                                     transferring = true
                                     finished = 0
                                     total = 0

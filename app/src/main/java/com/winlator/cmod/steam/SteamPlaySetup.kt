@@ -60,10 +60,10 @@ import kotlinx.coroutines.withContext
             }
         }
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
-        SteamDialogButtons {
-            SteamSecondaryButton(uiStr(R.string.steam_ui_cancel), enabled = !busy, onClick = dismiss)
+        SteamDialogButtons { button ->
+            SteamSecondaryButton(uiStr(R.string.steam_ui_cancel), button, enabled = !busy, onClick = dismiss)
             SteamPrimaryButton(if (busy) uiStr(R.string.steam_ui_preparing) else if (play) uiStr(R.string.ui_play) else uiStr(R.string.steam_ui_save_launch),
-                enabled = selected != null && exe.isNotBlank() && !busy, onClick = {
+                modifier = button, enabled = selected != null && exe.isNotBlank() && !busy, onClick = {
                 busy = true
                 scope.launch {
                     val result = withContext(Dispatchers.IO) { runCatching {

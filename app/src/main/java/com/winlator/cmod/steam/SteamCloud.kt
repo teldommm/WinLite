@@ -1,10 +1,15 @@
 package com.winlator.cmod.steam
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.Modifier
+import com.winlator.cmod.ui.theme.DialogButtonTone
+import com.winlator.cmod.ui.theme.ThemedDialogButton
+import com.winlator.cmod.ui.theme.ThemedDialogMessage
+import com.winlator.cmod.ui.theme.ThemedDialogScrollBody
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import com.winlator.cmod.ui.theme.ThemedDialogTitle
 import com.winlator.cmod.ui.theme.ThemedDialog
 import android.content.Context
@@ -108,14 +113,15 @@ object SteamCloud {
                                         result.onSuccess { close() }.onFailure { com.winlator.cmod.ui.toast.WinToast.show(activity, uiStr(R.string.steam_cloud_pending)) }
                                     }
                                 }
-                                SteamDialog(onDismissRequest = { answer("cancel") }) {
-                                    ThemedDialogTitle(uiStr(R.string.steam_cloud_conflict))
-                                    Text(uiStr(R.string.steam_cloud_conflict_help), style = MaterialTheme.typography.bodyMedium)
-                                    androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(12.dp))
-                                    SteamDialogButtons {
-                                        SteamSecondaryButton(uiStr(R.string.steam_cloud_keep_local)) { answer("local") }
-                                        SteamPrimaryButton(uiStr(R.string.steam_cloud_use_remote)) { answer("cloud") }
+                                SteamDialog(onDismissRequest = { answer("cancel") }, cardWidth = 340.dp) {
+                                    ThemedDialogTitle(uiStr(R.string.steam_cloud_conflict), showDivider = false)
+                                    ThemedDialogScrollBody(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        ThemedDialogMessage(uiStr(R.string.steam_cloud_conflict_help))
+                                        ThemedDialogButton(uiStr(R.string.steam_cloud_keep_local), Modifier.fillMaxWidth()) { answer("local") }
+                                        ThemedDialogButton(uiStr(R.string.steam_cloud_use_remote), Modifier.fillMaxWidth(), DialogButtonTone.Accent) { answer("cloud") }
                                     }
+                                    Spacer(Modifier.height(8.dp))
+                                    ThemedDialogButton(uiStr(R.string.cancel), Modifier.fillMaxWidth()) { answer("cancel") }
                                 }
                             }
                         }
@@ -126,15 +132,15 @@ object SteamCloud {
                                 val cancel = { close(); host?.exitSteamLaunchFailure(false); Unit }
                                 val retry = { close(); host?.exitSteamLaunchFailure(true); Unit }
                                 val unsynced = { close(); SteamSettings.skipCloudOnce(activity, id); host?.exitSteamLaunchFailure(true); Unit }
-                                SteamDialog(onDismissRequest = cancel) {
-                                    ThemedDialogTitle(uiStr(R.string.steam_cloud_saves))
-                                    Text(uiStr(R.string.steam_cloud_failed), style = MaterialTheme.typography.bodyMedium)
-                                    androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(12.dp))
-                                    Column(androidx.compose.ui.Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        SteamPrimaryButton(uiStr(R.string.steam_cloud_retry), androidx.compose.ui.Modifier.fillMaxWidth(), onClick = retry)
-                                        SteamSecondaryButton(uiStr(R.string.steam_cloud_launch_unsynced), androidx.compose.ui.Modifier.fillMaxWidth(), onClick = unsynced)
-                                        SteamSecondaryButton(uiStr(R.string.cancel), androidx.compose.ui.Modifier.fillMaxWidth(), onClick = cancel)
+                                SteamDialog(onDismissRequest = cancel, cardWidth = 340.dp) {
+                                    ThemedDialogTitle(uiStr(R.string.steam_cloud_saves), showDivider = false)
+                                    ThemedDialogScrollBody(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        ThemedDialogMessage(uiStr(R.string.steam_cloud_failed))
+                                        ThemedDialogButton(uiStr(R.string.steam_cloud_retry), Modifier.fillMaxWidth(), DialogButtonTone.Accent, onClick = retry)
+                                        ThemedDialogButton(uiStr(R.string.steam_cloud_launch_unsynced), Modifier.fillMaxWidth(), onClick = unsynced)
                                     }
+                                    Spacer(Modifier.height(8.dp))
+                                    ThemedDialogButton(uiStr(R.string.cancel), Modifier.fillMaxWidth(), onClick = cancel)
                                 }
                             }
                         }

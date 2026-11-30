@@ -1,5 +1,8 @@
 package com.winlator.cmod.ui
 
+import com.winlator.cmod.ui.theme.ThemedDialogActionRow
+import com.winlator.cmod.ui.theme.ThemedDialogButton
+import com.winlator.cmod.ui.theme.ThemedDialogMessage
 import com.winlator.cmod.ui.theme.WinZProgressBar
 import com.winlator.cmod.R
 import androidx.compose.ui.res.stringResource
@@ -9,18 +12,14 @@ import com.winlator.cmod.ui.theme.ThemedDialogTitle
 import android.view.View
 import android.view.ViewGroup
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -36,7 +35,6 @@ import androidx.compose.ui.unit.dp
 import com.winlator.cmod.ui.theme.ThemedDialogSurface
 import com.winlator.cmod.ui.theme.WinZOverlayTheme
 import com.winlator.cmod.ui.theme.controlAccentColor
-import com.winlator.cmod.ui.theme.hairlineColor
 
 // Themed replacement for the file manager's copy/move progress dialog, which used to be a plain
 // android.app.AlertDialog wrapping a manually-built LinearLayout (ProgressBar + two TextViews).
@@ -65,9 +63,9 @@ object ThemedProgressHost {
                             .background(DialogScrimColor),
                         contentAlignment = Alignment.Center
                     ) {
-                        ThemedDialogSurface {
+                        ThemedDialogSurface(cardWidth = 300.dp) {
                             val progress = state.value
-                            ThemedDialogTitle(title)
+                            ThemedDialogTitle(title, showDivider = false)
                             Text(
                                 "${progress.percent}%",
                                 modifier = Modifier.fillMaxWidth(),
@@ -78,21 +76,16 @@ object ThemedProgressHost {
                             Spacer(Modifier.height(8.dp))
                             WinZProgressBar(progress.percent / 100f, Modifier.fillMaxWidth().height(6.dp))
                             Spacer(Modifier.height(10.dp))
-                            Text(
-                                progress.statusText,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(18.dp))
-                            Row(Modifier.align(Alignment.End)) {
-                                OutlinedButton(
-                                    onClick = {
-                                        (composeView.parent as? ViewGroup)?.removeView(composeView)
-                                        onCancel.run()
-                                    },
-                                    colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface),
-                                    border = BorderStroke(1.dp, hairlineColor())
-                                ) { Text(stringResource(R.string.cancel)) }
+                            if (progress.statusText.isNotBlank()) {
+                                ThemedDialogMessage(progress.statusText)
+                                Spacer(Modifier.height(8.dp))
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            ThemedDialogActionRow(single = true) { button ->
+                                ThemedDialogButton(stringResource(R.string.cancel), button) {
+                                    (composeView.parent as? ViewGroup)?.removeView(composeView)
+                                    onCancel.run()
+                                }
                             }
                         }
                     }

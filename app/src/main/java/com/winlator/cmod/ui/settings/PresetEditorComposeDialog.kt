@@ -1,5 +1,8 @@
 package com.winlator.cmod.ui.settings
 
+import androidx.compose.ui.text.style.TextAlign
+import com.winlator.cmod.ui.theme.ThemedDialogMessage
+import com.winlator.cmod.ui.theme.ThemedDialogActionRow
 import com.winlator.cmod.R
 import com.winlator.cmod.ui.uiStr
 import com.winlator.cmod.ui.theme.DialogScrimColor
@@ -26,7 +29,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -193,11 +195,16 @@ private fun ColumnScope.PresetEditorScreen(
     // shrinks), so the subtitle is dropped and the gaps around the fixed parts are tightened.
     val compact = isCompactDialogHeight()
 
-    Text(title, style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+    Text(
+        title,
+        modifier = Modifier.fillMaxWidth(),
+        style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+        fontWeight = FontWeight.SemiBold,
+        textAlign = TextAlign.Center
+    )
     if (!compact) {
-        Text(
+        ThemedDialogMessage(
             if (readOnly) uiStr(R.string.ui_bundled_preset_read_only) else uiStr(R.string.ui_edit_the_preset_name_and_environment_vari),
-            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 2.dp)
         )
@@ -245,13 +252,11 @@ private fun ColumnScope.PresetEditorScreen(
             }
         }
     }
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = if (compact) 10.dp else 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
+    Spacer(Modifier.height(if (compact) 10.dp else 14.dp))
+    ThemedDialogActionRow { button ->
         OutlinedButton(
             onClick = onCancel,
-            modifier = Modifier.weight(1f),
+            modifier = button,
             colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface),
             border = BorderStroke(1.dp, hairlineColor())
         ) { Text(uiStr(R.string.cancel)) }
@@ -261,20 +266,21 @@ private fun ColumnScope.PresetEditorScreen(
                 if (cleanName.isNotEmpty()) onSave(cleanName, values.toMap())
             },
             enabled = !readOnly && name.isNotBlank(),
-            modifier = Modifier.weight(1f),
+            modifier = button,
             colors = ButtonDefaults.buttonColors(containerColor = controlAccentColor(), contentColor = Color.White)
         ) { Text(uiStr(R.string.ui_save)) }
     }
 
     helpText?.let { message ->
-        ThemedDialog(onDismissRequest = { helpText = null }) {
-            ThemedDialogTitle(uiStr(R.string.ui_help))
+        ThemedDialog(onDismissRequest = { helpText = null }, cardWidth = 300.dp) {
+            ThemedDialogTitle(uiStr(R.string.ui_help), showDivider = false)
             ThemedDialogScrollBody {
-                Text(message, style = MaterialTheme.typography.bodyMedium)
+                ThemedDialogMessage(message)
             }
             Spacer(Modifier.height(18.dp))
-            Row(Modifier.align(Alignment.End)) {
+            ThemedDialogActionRow(single = true) { button ->
                 Button(
+                    modifier = button,
                     onClick = { helpText = null },
                     colors = ButtonDefaults.buttonColors(containerColor = controlAccentColor(), contentColor = Color.White)
                 ) { Text("OK") }

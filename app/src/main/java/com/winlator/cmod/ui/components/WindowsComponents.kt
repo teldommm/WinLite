@@ -2,6 +2,7 @@
 
 package com.winlator.cmod.ui.components
 
+import com.winlator.cmod.ui.theme.ThemedDialogActionRow
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -316,8 +317,9 @@ private fun ColumnScope.WindowsComponentsContent(
         }
     }
     Spacer(Modifier.height(14.dp))
-    Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    ThemedDialogActionRow(single = true) { button ->
         OutlinedButton(
+            modifier = button,
             onClick = onClose,
             enabled = busy == null,
             colors = ButtonDefaults.outlinedButtonColors(

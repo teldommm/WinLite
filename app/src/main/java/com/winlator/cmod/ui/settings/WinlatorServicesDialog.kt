@@ -1,5 +1,8 @@
 package com.winlator.cmod.ui.settings
 
+import com.winlator.cmod.ui.theme.ThemedDialogActionRow
+import com.winlator.cmod.ui.theme.ThemedDialogTitle
+import com.winlator.cmod.ui.theme.ThemedDialogMessage
 import com.winlator.cmod.R
 import androidx.compose.runtime.key
 import androidx.compose.runtime.SideEffect
@@ -201,12 +204,10 @@ private fun ColumnScope.ServicesScreen(
     var contentsUrl by remember { mutableStateOf(RemoteSources.contentsUrl(context)) }
     var inputControls by remember { mutableStateOf(RemoteSources.get(context, RemoteSources.KEY_INPUT_CONTROLS, RemoteSources.DEFAULT_INPUT_CONTROLS)) }
 
-    Text(uiStr(R.string.ui_winlator_servers), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-    Text(
+    ThemedDialogTitle(uiStr(R.string.ui_winlator_servers), showDivider = false)
+    ThemedDialogMessage(
         uiStr(R.string.ui_choose_where_the_app_downloads_components),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 2.dp)
+        color = MaterialTheme.colorScheme.onSurfaceVariant
     )
     HorizontalDivider(Modifier.padding(vertical = 12.dp), color = dividerColor())
 
@@ -273,13 +274,11 @@ private fun ColumnScope.ServicesScreen(
         }
     }
 
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
+    Spacer(Modifier.height(12.dp))
+    ThemedDialogActionRow { button ->
         OutlinedButton(
             onClick = onCancel,
-            modifier = Modifier.weight(1f),
+            modifier = button,
             colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface),
             border = BorderStroke(1.dp, hairlineColor())
         ) { Text(uiStr(R.string.cancel)) }
@@ -291,7 +290,7 @@ private fun ColumnScope.ServicesScreen(
                 RemoteSources.dropLegacyKeys(context)
                 onSaved()
             },
-            modifier = Modifier.weight(1f),
+            modifier = button,
             colors = ButtonDefaults.buttonColors(containerColor = controlAccentColor(), contentColor = Color.White)
         ) { Text(uiStr(R.string.ui_save)) }
     }
@@ -332,19 +331,16 @@ private fun AddRepoOverlay(
                 .heightIn(max = 620.dp)
                 .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { }
         ) {
-            Text(uiStr(R.string.ui_add_repository), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            Text(
-                uiStr(R.string.ui_a_github_repository_that_publishes_adreno),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 2.dp)
-            )
+            ThemedDialogTitle(uiStr(R.string.ui_add_repository), showDivider = false)
             // Scrolls on a short (landscape) screen or with the keyboard up, so Cancel/Add
             // under it are never pushed off the card.
             ThemedDialogScrollBody(
-                modifier = Modifier.padding(top = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                ThemedDialogMessage(
+                    uiStr(R.string.ui_a_github_repository_that_publishes_adreno),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
@@ -366,20 +362,18 @@ private fun AddRepoOverlay(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            Spacer(Modifier.height(16.dp))
+            ThemedDialogActionRow { button ->
                 OutlinedButton(
                     onClick = onDismiss,
-                    modifier = Modifier.weight(1f),
+                    modifier = button,
                     colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface),
                     border = BorderStroke(1.dp, hairlineColor())
                 ) { Text(uiStr(R.string.cancel)) }
                 Button(
                     onClick = { onAdd(name, input) },
                     enabled = canAdd,
-                    modifier = Modifier.weight(1f),
+                    modifier = button,
                     colors = ButtonDefaults.buttonColors(containerColor = controlAccentColor(), contentColor = Color.White)
                 ) { Text(uiStr(R.string.ui_add_2)) }
             }
