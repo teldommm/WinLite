@@ -3,7 +3,7 @@ package com.winlator.cmod.ui.settings
 import androidx.compose.ui.text.style.TextAlign
 import com.winlator.cmod.ui.theme.ThemedDialogMessage
 import com.winlator.cmod.ui.theme.ThemedDialogActionRow
-import com.winlator.cmod.ui.theme.ThemedDialogDismissActions
+import com.winlator.cmod.ui.theme.ThemedDialogDismissAction
 import com.winlator.cmod.R
 import com.winlator.cmod.ui.uiStr
 import com.winlator.cmod.ui.theme.DialogScrimColor
@@ -279,7 +279,7 @@ private fun ColumnScope.PresetEditorScreen(
                 ThemedDialogMessage(message)
             }
             Spacer(Modifier.height(18.dp))
-            ThemedDialogDismissActions(onDismiss = { helpText = null })
+            ThemedDialogDismissAction(onDismiss = { helpText = null })
         }
     }
 }

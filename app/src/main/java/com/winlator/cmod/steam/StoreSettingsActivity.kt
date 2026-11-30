@@ -1,6 +1,6 @@
 package com.winlator.cmod.steam
 
-import com.winlator.cmod.ui.theme.ThemedDialogDismissActions
+import com.winlator.cmod.ui.theme.ThemedDialogDismissAction
 import com.winlator.cmod.ui.theme.ThemedDialogMessage
 import com.winlator.cmod.ui.theme.ThemedDialogScrollBody
 import android.os.Bundle
@@ -113,7 +113,7 @@ class StoreSettingsActivity : ImmersiveSteamActivity() {
             if (help.isNotBlank()) SteamDialog(onDismissRequest = { help = "" }, cardWidth = 300.dp) {
                 ThemedDialogScrollBody { ThemedDialogMessage(help) }
                 Spacer(Modifier.height(12.dp))
-                ThemedDialogDismissActions(onDismiss = { help = "" })
+                ThemedDialogDismissAction(onDismiss = { help = "" })
             }
         } }
     }

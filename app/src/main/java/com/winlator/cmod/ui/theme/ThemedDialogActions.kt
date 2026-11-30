@@ -1,5 +1,6 @@
 package com.winlator.cmod.ui.theme
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -68,7 +68,7 @@ internal fun ThemedDialogActionRow(
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         when {
-            single -> content(Modifier.widthIn(min = 104.dp).heightIn(min = 48.dp))
+            single -> content(Modifier.fillMaxWidth().heightIn(min = 48.dp))
             maxWidth.value / LocalDensity.current.fontScale < 246f -> {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     content(Modifier.fillMaxWidth().heightIn(min = 48.dp))
@@ -87,10 +87,14 @@ internal fun ThemedDialogActionRow(
 }
 
 @Composable
-internal fun ThemedDialogDismissActions(onDismiss: () -> Unit, enabled: Boolean = true) {
-    ThemedDialogActionRow { button ->
-        ThemedDialogButton(uiStr(R.string.cancel), button, enabled = enabled, onClick = onDismiss)
-        ThemedDialogButton(uiStr(R.string.ui_done), button, DialogButtonTone.Accent, enabled = enabled, onClick = onDismiss)
+internal fun ThemedDialogDismissAction(
+    onDismiss: () -> Unit,
+    @StringRes label: Int = R.string.ui_done,
+    tone: DialogButtonTone = DialogButtonTone.Accent,
+    enabled: Boolean = true
+) {
+    ThemedDialogActionRow(single = true) { button ->
+        ThemedDialogButton(uiStr(label), button, tone, enabled = enabled, onClick = onDismiss)
     }
 }
 

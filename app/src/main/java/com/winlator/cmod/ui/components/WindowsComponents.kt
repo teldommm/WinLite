@@ -2,7 +2,8 @@
 
 package com.winlator.cmod.ui.components
 
-import com.winlator.cmod.ui.theme.ThemedDialogDismissActions
+import com.winlator.cmod.ui.theme.DialogButtonTone
+import com.winlator.cmod.ui.theme.ThemedDialogDismissAction
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -317,5 +318,10 @@ private fun ColumnScope.WindowsComponentsContent(
         }
     }
     Spacer(Modifier.height(14.dp))
-    ThemedDialogDismissActions(onDismiss = onClose, enabled = busy == null)
+    ThemedDialogDismissAction(
+        onDismiss = onClose,
+        label = R.string.ui_close,
+        tone = DialogButtonTone.Neutral,
+        enabled = busy == null
+    )
 }

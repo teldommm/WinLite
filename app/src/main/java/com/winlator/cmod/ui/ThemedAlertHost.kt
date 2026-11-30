@@ -4,7 +4,7 @@ import com.winlator.cmod.ui.theme.DialogButtonTone
 import com.winlator.cmod.ui.theme.TablerIcons
 import com.winlator.cmod.ui.theme.ThemedDialogButton
 import com.winlator.cmod.ui.theme.ThemedDialogActionRow
-import com.winlator.cmod.ui.theme.ThemedDialogDismissActions
+import com.winlator.cmod.ui.theme.ThemedDialogDismissAction
 import com.winlator.cmod.ui.theme.ThemedDialogMessage
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
@@ -123,7 +123,7 @@ object ThemedAlertHost {
         showOverlay(activity, 300.dp, dismissible = onConfirm == null) { dismiss ->
             DialogBody(title, message)
             if (onConfirm == null) {
-                ThemedDialogDismissActions(onDismiss = dismiss)
+                ThemedDialogDismissAction(onDismiss = dismiss)
             } else {
                 ThemedDialogActionRow(single = true) { button ->
                     ThemedDialogButton(stringResource(R.string.ok), button, DialogButtonTone.Accent) {
