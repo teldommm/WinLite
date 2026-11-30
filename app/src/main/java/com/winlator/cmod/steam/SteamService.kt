@@ -207,21 +207,24 @@ object SteamSession {
                                 return ids.mapNotNull { id -> tokens.optString(id.toString()).toULongOrNull()?.toLong()?.let { id to it } }.toMap()
                             }
                         }, licensesReceived, SystemClock.elapsedRealtime())
-                        libraryProgress = librarySync.progress; libraryLoading = librarySync.loading; libraryError = librarySync.error
                         if (!downloading) status = librarySync.message
                         val snapshot = active.getLibrarySnapshotJson()
                         entitlementLibrary = validatedEntitlements(snapshot)
                         // A cached pass never touches the stored library: the live PICS store is empty on purpose.
                         if (!librarySync.fromCache) {
-                            if (snapshot != library && (SteamLibrary.items(app ?: return@work, snapshot).isNotEmpty() || (!libraryLoading && libraryError.isEmpty()))) {
+                            if (snapshot != library && (SteamLibrary.items(app ?: return@work, snapshot).isNotEmpty() || (!librarySync.loading && librarySync.error.isEmpty()))) {
                                 library = snapshot
                                 app?.let { File(it.filesDir, "steam-library-cache.json").writeText(snapshot) }
                             }
-                            if (!libraryLoading && libraryError.isEmpty() && !libraryMarkerWritten && librarySync.fingerprint.isNotEmpty()) {
+                            if (!librarySync.loading && librarySync.error.isEmpty() && !libraryMarkerWritten && librarySync.fingerprint.isNotEmpty()) {
                                 libraryMarkerWritten = true
                                 app?.let { writeLibraryMarker(it, librarySync.fingerprint) }
                             }
                         }
+                        // Publish readiness after the library data it describes is available.
+                        libraryProgress = librarySync.progress
+                        libraryError = librarySync.error
+                        libraryLoading = librarySync.loading
                     }
                 } finally { polling.set(false) }
             }

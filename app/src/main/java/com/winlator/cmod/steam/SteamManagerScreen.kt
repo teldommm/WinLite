@@ -54,10 +54,10 @@ import java.io.File
     var menu by remember { mutableStateOf(false) }
     var sorting by remember { mutableStateOf(false) }
     var sort by rememberSaveable { mutableStateOf("Recent") }
-    val appsRead = rememberSteamLibraryOrNull(context, state.library)
-    val demosRead = rememberSteamLibraryOrNull(context, state.library, enabled = tab == 4, filterType = "demo")
-    val apps = appsRead ?: emptyList()
-    val demos = demosRead ?: emptyList()
+    val appsRead = rememberSteamLibrarySnapshot(context, state.library)
+    val demosRead = rememberSteamLibrarySnapshot(context, state.library, filterType = "demo")
+    val gamesRevision = SteamGames.version
+    val apps = appsRead?.items.orEmpty()
     val installed = remember(apps) { apps.count { it.containerName == "Steam · Installed" } }
     val user = rememberSteamUserSnapshot(context)
     val profile = user.profile
@@ -103,7 +103,7 @@ import java.io.File
         Box(Modifier.weight(1f).fillMaxWidth()) {
             AnimatedContent(tab, transitionSpec = { fadeIn(WinZMotion.enter()) togetherWith fadeOut(WinZMotion.exit()) }, label = "steamTab") { currentTab ->
         if (currentTab == 1) {
-            SteamDownloadsScreen(state, openGame, Modifier.fillMaxSize())
+            SteamDownloadsScreen(state, openGame, Modifier.fillMaxSize(), showEmpty = currentTab == tab)
         } else if (currentTab == 3) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 item { SteamAccountCard(profile, state.signedIn, apps.size, installed) }
@@ -120,7 +120,10 @@ import java.io.File
                 }
             }
         } else {
-            val sourceApps = if (currentTab == 4) demos else apps
+            val snapshot = if (currentTab == 4) demosRead else appsRead
+            val sourceApps = snapshot?.items.orEmpty()
+            val libraryReady = snapshot != null && snapshot.source == state.library && snapshot.gamesRevision == gamesRevision &&
+                !state.restoring && !state.libraryLoading && state.libraryError.isEmpty()
             val filtered = remember(sourceApps, query, currentTab) { sourceApps.filter { it.name.contains(query, true) && (currentTab != 2 || it.containerName == "Steam · Installed") } }
             val visible = remember(filtered, owned, sort) { sortSteamLibrary(filtered, owned, sort) }
             LazyVerticalGrid(if (grid) GridCells.Adaptive(160.dp) else GridCells.Fixed(1), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -154,27 +157,34 @@ import java.io.File
                                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
-                            if (isInstalled) {
-                                Surface(
-                                    onClick = { openGame(id) },
-                                    shape = WinZShapes.Small,
-                                    color = controlAccentColor(),
-                                    contentColor = Color.White
-                                ) {
-                                    Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
-                                        Icon(TablerIcons.PlayerPlay, uiStr(R.string.steam_ui_game_details), Modifier.size(22.dp))
-                                    }
-                                }
-                            } else {
-                                IconButton(onClick = { openGame(id) }) {
-                                    Icon(TablerIcons.Download, uiStr(R.string.steam_ui_download_game),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Surface(
+                                onClick = { openGame(id) },
+                                shape = WinZShapes.Small,
+                                color = if (isInstalled) controlAccentColor() else MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = if (isInstalled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                            ) {
+                                Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        if (isInstalled) TablerIcons.PlayerPlay else TablerIcons.Download,
+                                        uiStr(if (isInstalled) R.string.steam_ui_game_details else R.string.steam_ui_download_game),
+                                        Modifier.size(22.dp)
+                                    )
                                 }
                             }
                         }
                     } }
                 }
-                if (visible.isEmpty() && !state.libraryLoading && (if (currentTab == 4) demosRead else appsRead) != null) item(span = { GridItemSpan(maxLineSpan) }) { Text(if (currentTab == 2) uiStr(R.string.steam_ui_no_installed) else if (currentTab == 4) uiStr(R.string.steam_ui_no_demos) else uiStr(R.string.steam_ui_no_games), Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (visible.isEmpty() && libraryReady && currentTab == tab) {
+                    item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                        val label = when {
+                            query.isNotBlank() -> R.string.steam_ui_no_games
+                            currentTab == 2 -> R.string.steam_ui_no_installed
+                            currentTab == 4 -> R.string.steam_ui_no_demos
+                            else -> R.string.steam_ui_no_games
+                        }
+                        Text(uiStr(label), Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
         }
             }
@@ -231,7 +241,8 @@ import java.io.File
     AndroidView(factory = { ImageView(it).apply { scaleType = ImageView.ScaleType.CENTER_CROP } }, update = { if (it.tag != url) { it.tag = url; Glide.with(it).load(url).error(R.drawable.icon_wine).into(it) } }, onRelease = { Glide.with(it).clear(it) }, modifier = modifier)
 }
 
-@Composable private fun SteamDownloadsScreen(state: SteamUiSnapshot, openGame: (Int) -> Unit, modifier: Modifier) {
+@Composable
+private fun SteamDownloadsScreen(state: SteamUiSnapshot, openGame: (Int) -> Unit, modifier: Modifier, showEmpty: Boolean) {
     val context = LocalContext.current
     var confirmRemove by remember(state.id) { mutableStateOf(false) }
     val installed = state.id > 0 && File(context.filesDir, "steam-library/${state.id}.json").isFile
@@ -266,8 +277,12 @@ import java.io.File
                         Text(steamStatusText(state.status), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             }
-        } else item {
-            SteamCard(Modifier.fillMaxWidth()) { SteamRow(TablerIcons.CircleCheck, uiStr(R.string.steam_ui_no_downloads), uiStr(R.string.steam_ui_choose_download), trailing = null) }
+        } else if (showEmpty && !state.restoring && !state.downloading && state.installRequestId == 0) {
+            item {
+                SteamCard(Modifier.fillMaxWidth()) {
+                    SteamRow(TablerIcons.CircleCheck, uiStr(R.string.steam_ui_no_downloads), uiStr(R.string.steam_ui_choose_download), trailing = null)
+                }
+            }
         }
     }
     if (confirmRemove && state.id > 0 && !installed && !state.downloading) {

@@ -95,7 +95,7 @@ object SteamSheets {
                     actions.onFavorite(favorite)
                 }) {
                     Icon(
-                        if (favorite) TablerIcons.HeartFilled else TablerIcons.Heart,
+                        if (favorite) TablerIcons.StarFilled else TablerIcons.Star,
                         uiStr(if (favorite) R.string.steam_ui_unfavorite else R.string.steam_ui_favorite),
                         tint = if (favorite) controlAccentColor() else MaterialTheme.colorScheme.onSurface
                     )

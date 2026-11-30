@@ -9,25 +9,27 @@ import org.json.JSONObject
 
 // Last list / snapshot read, kept for the process: a screen that opens again starts from it (and refreshes it behind),
 // so the library, the profile and the playtimes are there on the first frame instead of popping in and shifting the page.
-private val libraryCache = java.util.concurrent.ConcurrentHashMap<String, List<LibraryItem>>()
+internal data class SteamLibrarySnapshot(val source: String, val gamesRevision: Int, val items: List<LibraryItem>)
+
+private val libraryCache = java.util.concurrent.ConcurrentHashMap<String, SteamLibrarySnapshot>()
 @Volatile private var userSnapshotCache: SteamUserSnapshot? = null
 
 /** Name of a game from the library list the manager has already read (no disk access), or null. */
 internal fun cachedSteamGameName(id: Int): String? =
-    libraryCache.values.asSequence().flatten().firstOrNull { SteamLibrary.appId(it.shortcutPath) == id }?.name?.takeIf { it.isNotBlank() }
+    libraryCache.values.asSequence().flatMap { it.items.asSequence() }.firstOrNull { SteamLibrary.appId(it.shortcutPath) == id }?.name?.takeIf { it.isNotBlank() }
 
-/** null until the list has been read for the first time (nothing cached either): "no games" must not be shown for that. */
-@Composable internal fun rememberSteamLibraryOrNull(context: Context, json: String, enabled: Boolean = true, filterType: String = "game"): List<LibraryItem>? {
-    val changes = SteamGames.version
-    val artwork = SteamLibrary.artworkVersion
-    val items by produceState<List<LibraryItem>?>(if (enabled) libraryCache[filterType] else emptyList(), json, enabled, changes, artwork, filterType) {
-        value = if (enabled) withContext(Dispatchers.IO) { SteamLibrary.items(context, json, filterType) }.also { libraryCache[filterType] = it } else emptyList()
+@Composable
+internal fun rememberSteamLibrarySnapshot(context: Context, json: String, filterType: String = "game"): SteamLibrarySnapshot? {
+    val gamesRevision = SteamGames.version
+    val artworkRevision = SteamLibrary.artworkVersion
+    val snapshot by produceState(libraryCache[filterType], json, gamesRevision, artworkRevision, filterType) {
+        val items = withContext(Dispatchers.IO) { SteamLibrary.items(context, json, filterType) }
+        val updated = SteamLibrarySnapshot(json, gamesRevision, items)
+        libraryCache[filterType] = updated
+        value = updated
     }
-    return items
+    return snapshot
 }
-
-@Composable fun rememberSteamLibrary(context: Context, json: String, enabled: Boolean = true, filterType: String = "game"): List<LibraryItem> =
-    rememberSteamLibraryOrNull(context, json, enabled, filterType) ?: emptyList()
 
 internal data class SteamUserSnapshot(val profile: JSONObject = JSONObject(), val owned: Map<Int, JSONObject> = emptyMap(), val achievements: Map<Int, List<SteamUserData.Achievement>> = emptyMap())
 @Composable internal fun rememberSteamUserSnapshot(context: Context): SteamUserSnapshot {

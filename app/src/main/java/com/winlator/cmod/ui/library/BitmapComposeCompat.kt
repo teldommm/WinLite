@@ -858,7 +858,7 @@ internal fun LibraryItemMenuCompat(item: LibraryItem, cb: LibraryCallbacks, clos
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             LibraryActionTileCompat(
-                if (item.favorite) TablerIcons.HeartFilled else TablerIcons.Heart,
+                if (item.favorite) TablerIcons.StarFilled else TablerIcons.Star,
                 favoriteLabel,
                 Modifier.weight(1f),
                 horizontal = landscape

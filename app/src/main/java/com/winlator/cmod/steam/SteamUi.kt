@@ -29,8 +29,9 @@ data class SteamUiSnapshot(val signedIn: Boolean, val gameActive: Boolean, val s
         }
     }
     val transfer = SteamSession.downloadReading()
+    val libraryLoading = SteamSession.libraryLoading
     return SteamUiSnapshot(SteamSession.signedIn, SteamSession.gameActive, SteamSession.savedAccount, SteamSession.restoring, SteamSession.authError, SteamSession.connected, SteamSession.signingIn, SteamSession.status,
-        SteamSession.guard.label, SteamSession.library, SteamSession.libraryLoading, SteamSession.libraryError, SteamSession.downloading,
+        SteamSession.guard.label, SteamSession.library, libraryLoading, SteamSession.libraryError, SteamSession.downloading,
         SteamSession.downloadId, SteamSession.downloadName, SteamSession.downloadDone, SteamSession.downloadTotal, tick, SteamSession.libraryProgress, transfer?.bytesPerSecond ?: 0, transfer?.etaSeconds, transfer?.verifying ?: false,
         SteamSession.installRequestId, SteamSession.installErrorAppId, SteamSession.installError, SteamSession.entitlementLibrary,
         SteamSession.downloadFinalizing, SteamSession.downloadPending)

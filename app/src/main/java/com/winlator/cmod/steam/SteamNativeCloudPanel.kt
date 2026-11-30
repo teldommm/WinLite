@@ -71,7 +71,7 @@ fun SteamNativeCloudPanel(id: Int, container: Container, close: () -> Unit, onBa
                         SteamSecondaryButton(uiStr(R.string.steam_cloud_retry), icon = TablerIcons.Refresh) { refresh++ }
                     } else {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(TablerIcons.Download, null, Modifier.size(22.dp))
+                            SteamIconTile(TablerIcons.Download)
                             Spacer(Modifier.width(12.dp))
                             Column {
                                 Text(uiStr(R.string.steam_cloud_remote_label), style = MaterialTheme.typography.labelLarge)
