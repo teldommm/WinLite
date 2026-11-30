@@ -219,6 +219,10 @@ public class FakeInputWriter {
     }
 
     public void writeGamepadState(GamepadState state) {
+        writeGamepadState(state, 1f);
+    }
+
+    public void writeGamepadState(GamepadState state, float rightStickSensitivity) {
         if (!isOpen && !open())
             return;
 
@@ -233,8 +237,9 @@ public class FakeInputWriter {
         // Sticks
         int lx = (int) (state.thumbLX * 32767);
         int ly = (int) (state.thumbLY * 32767);
-        int rx = (int) (state.thumbRX * 32767);
-        int ry = (int) (state.thumbRY * 32767);
+        float rightStickScale = rightStickScale(state.thumbRX, state.thumbRY, rightStickSensitivity);
+        int rx = (int) ((state.thumbRX * rightStickScale) * 32767);
+        int ry = (int) ((state.thumbRY * rightStickScale) * 32767);
 
         if (lx != prevThumbLX) {
             prevThumbLX = lx;
@@ -287,6 +292,19 @@ public class FakeInputWriter {
                 Log.e(TAG, "Write error: " + e.getMessage());
             }
         }
+    }
+
+    private static float rightStickScale(float x, float y, float sensitivity) {
+        if (sensitivity == 1f) return 1f;
+
+        float deadZone = ControlElement.STICK_DEAD_ZONE;
+        float magnitude = (float) Math.hypot(x, y);
+        if (magnitude <= deadZone || magnitude >= 1f) return 1f;
+
+        // Shape the response between the dead-zone edge and full throw, preserving direction.
+        float progress = (magnitude - deadZone) / (1f - deadZone);
+        float adjusted = progress * sensitivity / (1f + (sensitivity - 1f) * progress);
+        return (deadZone + adjusted * (1f - deadZone)) / magnitude;
     }
 
     public boolean isOpen() {

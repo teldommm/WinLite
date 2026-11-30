@@ -14,6 +14,7 @@ import com.winlator.cmod.inputcontrols.ExternalController;
 import com.winlator.cmod.inputcontrols.FakeInputWriter;
 import com.winlator.cmod.inputcontrols.GamepadState;
 import com.winlator.cmod.widget.InputControlsView;
+import com.winlator.cmod.widget.TouchpadView;
 import com.winlator.cmod.xserver.XServer;
 
 import android.content.Context;
@@ -589,7 +590,10 @@ public void setVibrationEnabledForSlot(int slot, boolean enabled) {
 
         int slot = assignSlot(controller.getDeviceId());
         if (slot >= 0 && writers[slot] != null) {
-            writers[slot].writeGamepadState(output);
+            InputControlsView controlsView = activity.getInputControlsView();
+            TouchpadView touchpad = controlsView != null ? controlsView.getTouchpadView() : null;
+            float cursorSpeed = touchpad != null ? touchpad.getSensitivity() : 1f;
+            writers[slot].writeGamepadState(output, cursorSpeed);
         }
     }
 
