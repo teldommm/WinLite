@@ -40,6 +40,7 @@ public class WinlatorHUD extends View {
     public static final String KEY_SHOW = "hud_show";
     private static final String KEY_SCALE = "hud_scale";
     private static final String KEY_ALPHA = "hud_alpha_int";
+    public static final String KEY_OUTLINE = "hud_outline";
     public static final int DEFAULT_ALPHA_PERCENT = 50;
     private static final String KEY_VERT = "hud_vertical";
     private static final String KEY_ALIGN_RIGHT = "hud_align_right";
@@ -193,6 +194,7 @@ public class WinlatorHUD extends View {
 
     private volatile int showMask = SHOW_DEFAULT;
     private float hudAlpha = DEFAULT_ALPHA_PERCENT / 100f;
+    private boolean showOutline = true;
     private volatile boolean userEnabled = false;
     private volatile boolean rendererActive = false;
     private boolean vertical = false;
@@ -201,6 +203,11 @@ public class WinlatorHUD extends View {
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private final SharedPreferences.OnSharedPreferenceChangeListener prefListener =
             (sharedPreferences, key) -> {
+                if (KEY_OUTLINE.equals(key)) {
+                    showOutline = sharedPreferences.getBoolean(KEY_OUTLINE, true);
+                    invalidate();
+                    return;
+                }
                 if (!KEY_SHOW.equals(key)) return;
                 final int newMask = sharedPreferences.getInt(KEY_SHOW, SHOW_DEFAULT);
                 uiHandler.post(() -> {
@@ -962,6 +969,7 @@ public class WinlatorHUD extends View {
     private void drawPanel(Canvas canvas, float width, float height) {
         bgRect.set(0f, 0f, width, height);
         canvas.drawRoundRect(bgRect, CORNER, CORNER, pBg);
+        if (!showOutline) return;
 
         float inset = pBorder.getStrokeWidth() * 0.5f;
         bgRect.inset(inset, inset);
@@ -1571,6 +1579,7 @@ public class WinlatorHUD extends View {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         prefs.registerOnSharedPreferenceChangeListener(prefListener);
+        showOutline = prefs.getBoolean(KEY_OUTLINE, true);
         if (getParent() instanceof View) ((View) getParent()).addOnLayoutChangeListener(parentLayoutListener);
         if (userEnabled) {
             uiHandler.removeCallbacks(redrawRunnable);
@@ -1944,6 +1953,7 @@ public class WinlatorHUD extends View {
                 .remove(KEY_Y)
                 .remove(KEY_SCALE)
                 .remove(KEY_ALPHA)
+                .remove(KEY_OUTLINE)
                 .remove(KEY_VERT)
                 .remove(KEY_ALIGN_RIGHT)
                 .apply();

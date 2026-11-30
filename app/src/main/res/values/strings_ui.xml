@@ -543,6 +543,8 @@
     <string name="ui_hud_metrics">HUD Metrics</string>
     <string name="ui_hud_size">HUD Size</string>
     <string name="ui_hud_opacity">HUD Opacity</string>
+    <string name="ui_hud_outline">HUD Outline</string>
+    <string name="ui_fps_plot">FPS Plot</string>
     <string name="ui_reset_hud_layout">Reset HUD Layout</string>
     <string name="ui_show_logs">Show Logs</string>
     <string name="ui_gpu_usage">GPU Usage</string>

@@ -74,12 +74,15 @@ private val HUD_DEFAULT_ALPHA_PERCENT = WinlatorHUD.DEFAULT_ALPHA_PERCENT.toFloa
 
 @Composable
 private fun HudSidebarPanel(state: HudPanelState, callbacks: HudPanelCallbacks) {
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences(WinlatorHUD.PREFS, Context.MODE_PRIVATE) }
     var hudOn by remember { mutableStateOf(state.hudOn) }
     var isModern by remember { mutableStateOf(state.isModernStyle) }
     // Hoisted (not inside the cards) so "Reset HUD Layout" can snap the sliders back and they keep
     // their value while the HUD is toggled off and on, or the style is switched back and forth.
     var modernScale by remember { mutableStateOf(state.hudScalePercent.toFloat()) }
     var modernAlpha by remember { mutableStateOf(state.hudAlphaPercent.toFloat()) }
+    var modernOutline by remember(prefs) { mutableStateOf(prefs.getBoolean(WinlatorHUD.KEY_OUTLINE, true)) }
     var classicScale by remember { mutableStateOf(state.classicScalePercent.toFloat()) }
     var classicAlpha by remember { mutableStateOf(state.classicAlphaPercent.toFloat()) }
     val scale = if (isModern) modernScale else classicScale
@@ -159,6 +162,16 @@ private fun HudSidebarPanel(state: HudPanelState, callbacks: HudPanelCallbacks) 
                     onValueChangeFinished = { callbacks.onHudAlpha(alpha.toInt(), true, isModern) },
                     valueRange = 0f..100f
                 )
+                if (isModern) {
+                    SidebarInlineToggle(
+                        label = uiStr(R.string.ui_hud_outline),
+                        checked = modernOutline,
+                        onCheckedChange = {
+                            modernOutline = it
+                            prefs.edit().putBoolean(WinlatorHUD.KEY_OUTLINE, it).apply()
+                        }
+                    )
+                }
             }
 
             // Puts the current style's HUD back to its defaults: 1.0x size and 50% opacity for
@@ -170,6 +183,7 @@ private fun HudSidebarPanel(state: HudPanelState, callbacks: HudPanelCallbacks) 
                 if (isModern) {
                     modernScale = HUD_DEFAULT_SCALE_PERCENT
                     modernAlpha = HUD_DEFAULT_ALPHA_PERCENT
+                    modernOutline = true
                     metricsGeneration++
                 } else {
                     classicScale = HUD_DEFAULT_SCALE_PERCENT
@@ -192,7 +206,7 @@ private fun HudSidebarPanel(state: HudPanelState, callbacks: HudPanelCallbacks) 
 private fun HudMetricsGrid() {
     val context = LocalContext.current
     MetricCheckboxRow(context, "FPS", WinlatorHUD.SHOW_FPS, uiStr(R.string.ui_renderer), WinlatorHUD.SHOW_RENDERER)
-    MetricCheckboxRow(context, "AVG ms", WinlatorHUD.SHOW_AVG_MS, "Frame Graph", WinlatorHUD.SHOW_FRAME_GRAPH)
+    MetricCheckboxRow(context, "AVG ms", WinlatorHUD.SHOW_AVG_MS, uiStr(R.string.ui_fps_plot), WinlatorHUD.SHOW_FRAME_GRAPH)
     MetricCheckboxRow(context, uiStr(R.string.ui_gpu_usage), WinlatorHUD.SHOW_GPU_USAGE, uiStr(R.string.ui_gpu_name), WinlatorHUD.SHOW_GPU_NAME)
     MetricCheckboxRow(context, uiStr(R.string.ui_cpu_usage), WinlatorHUD.SHOW_CPU_USAGE, uiStr(R.string.ui_cpu_temp), WinlatorHUD.SHOW_CPU_TEMP)
     MetricCheckboxRow(context, "RAM", WinlatorHUD.SHOW_RAM, uiStr(R.string.ui_power), WinlatorHUD.SHOW_POWER)
