@@ -1,6 +1,7 @@
 package com.winlator.cmod.steam
 
 import android.content.Context
+import android.os.Build
 import android.os.FileObserver
 import android.util.Log
 import com.winlator.cmod.xenvironment.ImageFs
@@ -151,18 +152,17 @@ class AchievementWatcher {
         val watchDir = deepestExistingDir(jsonFile.parentFile) ?: return
         val watchPath = watchDir.absolutePath
         if (!watchedDirs.add(watchPath)) return // already watching this dir — nothing deeper appeared yet
-        val obs = object : FileObserver(watchPath, MASK) {
-            override fun onEvent(event: Int, path: String?) {
-                try {
-                    // A shared ancestor can cover both GSE spellings. Ignore unrelated
-                    // stats/config writes without losing creation events for either store.
-                    val touched = if (path == null) watchDir else File(watchDir, path)
-                    val affected = affectedFiles(touched, candidates)
-                    if (affected.isEmpty()) return
+        val obs = createObserver(watchDir) { path ->
+            try {
+                // A shared ancestor can cover both GSE spellings. Ignore unrelated
+                // stats/config writes without losing creation events for either store.
+                val touched = if (path == null) watchDir else File(watchDir, path)
+                val affected = affectedFiles(touched, candidates)
+                if (affected.isNotEmpty()) {
                     scheduleDiff()
                     affected.forEach { armForFile(it) }
-                } catch (_: Throwable) { /* never let a callback crash the observer thread */ }
-            }
+                }
+            } catch (_: Throwable) { /* never let a callback crash the observer thread */ }
         }
         try {
             obs.startWatching()
@@ -171,6 +171,21 @@ class AchievementWatcher {
             watchedDirs.remove(watchPath)
             Log.w(TAG, "arm failed for $watchPath", t)
         }
+    }
+
+    private fun createObserver(directory: File, onChange: (String?) -> Unit): FileObserver {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return object : FileObserver(directory, MASK) {
+                override fun onEvent(event: Int, path: String?) = onChange(path)
+            }
+        }
+
+        // Android 9 only provides the path-based constructor.
+        @Suppress("DEPRECATION")
+        val observer = object : FileObserver(directory.absolutePath, MASK) {
+            override fun onEvent(event: Int, path: String?) = onChange(path)
+        }
+        return observer
     }
 
     /** Walk up from [dir] to the first directory that actually exists (null if none/above root). */

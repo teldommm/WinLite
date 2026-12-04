@@ -26,6 +26,18 @@ object WinZSystemBars {
     @JvmStatic
     fun apply(window: Window, portrait: Boolean) {
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        clearLegacyThemeFlags(window, portrait)
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.navigationBars())
+            if (portrait) show(WindowInsetsCompat.Type.statusBars())
+            else hide(WindowInsetsCompat.Type.statusBars())
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun clearLegacyThemeFlags(window: Window, portrait: Boolean) {
         // Some screens use a theme with windowFullscreen=true (e.g. onboarding); that flag keeps
         // the status bar hidden no matter what the insets controller asks for.
         if (portrait) window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
@@ -37,13 +49,6 @@ object WinZSystemBars {
             WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS or
                 WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION
         )
-        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
-        WindowInsetsControllerCompat(window, window.decorView).apply {
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            hide(WindowInsetsCompat.Type.navigationBars())
-            if (portrait) show(WindowInsetsCompat.Type.statusBars())
-            else hide(WindowInsetsCompat.Type.statusBars())
-        }
     }
 }
 

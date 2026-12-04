@@ -88,7 +88,7 @@ object SteamNativeCloud {
         // Discover NEW local saves only from the game's explicit Windows UFS patterns.
         val patterns = JSONObject(SteamGames.info(context, id).optJSONObject("ufs")?.optJSONObject("savefiles")?.toString() ?: "{}")
         patterns.put("winlite-remote", JSONObject().put("root", "SteamUserData").put("path", "").put("pattern", "*").put("recursive", "1"))
-        if (patterns != null) for (key in patterns.keys()) {
+        for (key in patterns.keys()) {
             val pattern = patterns.optJSONObject(key) ?: continue
             val root = pattern.optString("root").trim('%').lowercase()
             if (root !in roots) continue
