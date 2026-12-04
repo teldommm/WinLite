@@ -502,6 +502,10 @@ public class WinlatorHUD extends View {
         resetFrameStats();
     }
 
+    void restartNativeFrameSample() {
+        nativeFrames = nativeElapsedMs = 0;
+    }
+
     void onNativeFrames(long count, long intervalMs) {
         if (!userEnabled || intervalMs <= 0) return;
         nativeFrames += count;
@@ -1960,7 +1964,7 @@ public class WinlatorHUD extends View {
     }
 
     private void resetFrameStats() {
-        nativeFrames = nativeElapsedMs = 0;
+        restartNativeFrameSample();
         frameCount.set(0);
         frameTimes.reset();
         snapFps = 0;

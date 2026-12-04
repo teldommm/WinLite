@@ -82,7 +82,13 @@ public final class NativeX11View extends XServerRendererView implements SurfaceH
                     boolean windowChanged = window != hudWindow;
                     boolean newBaseline = windowChanged || wfg != hudWfg || frames < hudFrames;
                     if (window != 0) {
-                        if (newBaseline) resetHudFrameCounters();
+                        if (windowChanged) {
+                            resetHudFrameCounters();
+                        } else if (newBaseline) {
+                            // The frame total includes generated frames when WFG is active.
+                            if (modernHud != null) modernHud.restartNativeFrameSample();
+                            if (classicHud != null) classicHud.resetNativeFrameCounter();
+                        }
                         if (windowChanged || !hudRenderer.equals(sample[2]) || !hudGpu.equals(sample[3])) {
                             String rendererName = sample[2];
                             if (rendererName.isEmpty() && getContext() instanceof com.winlator.cmod.XServerDisplayActivity)
