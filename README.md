@@ -8,7 +8,7 @@ WinLite is ludashi fork, runs Windows games and apps on ARM64 Android devices us
 
 ## Features
 
-- **Vulkan graphics and frame generation.** The Rust X11 server feeds frames directly to the Vulkan renderer. Built-in WFG offers 2× and target-FPS modes. Choose from FSR, SGSR, SGSR HQ and Lanczos 2 for upscaling, and set an FPS limit from the in-game sidebar.
+- **Vulkan graphics and frame generation.** The ludashi++ server feeds frames directly to the Vulkan renderer. Built-in WFG offers 2× and target-FPS modes. Choose from FSR, SGSR, SGSR HQ and Lanczos 2 for upscaling, and set an FPS limit from the in-game sidebar.
 - **In-game controls and monitoring.** Adjust rendering, display and input from the Compose sidebar, and check FPS, CPU and GPU load, memory usage and temperature in the HUD.
 - **Touch and gamepad support.** The Dynamic Stick appears under your finger, with adjustable zone size and follow speed. WinLite also supports gamepad modes, haptics and relative mouse input.
 - **Built-in Steam client.** Sign in with Steam Guard, sync your library, download games and access Steam Cloud, achievements and friends.
