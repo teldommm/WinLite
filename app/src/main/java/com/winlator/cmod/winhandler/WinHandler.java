@@ -13,6 +13,8 @@ import com.winlator.cmod.inputcontrols.ControlsProfile;
 import com.winlator.cmod.inputcontrols.ExternalController;
 import com.winlator.cmod.inputcontrols.FakeInputWriter;
 import com.winlator.cmod.inputcontrols.GamepadState;
+import com.winlator.cmod.widget.InputControlsView;
+import com.winlator.cmod.widget.TouchpadView;
 import com.winlator.cmod.xserver.XServer;
 
 import android.content.Context;
@@ -42,6 +44,7 @@ import java.util.Set;
 import java.util.Iterator;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 public class WinHandler {
@@ -59,9 +62,8 @@ public class WinHandler {
     private boolean initReceived = false;
     private boolean running = false;
     private OnGetProcessInfoListener onGetProcessInfoListener;
-    private final Map<Integer, ExternalController> controllers = new HashMap<>(); // map deviceId -> controller
+    private final Map<Integer, ExternalController> controllers = new HashMap<>();
     private InetAddress localhost;
-    private byte inputType = DEFAULT_INPUT_TYPE;
     private final XServerDisplayActivity activity;
     private final List<Integer> gamepadClients = new CopyOnWriteArrayList<>();
     private SharedPreferences preferences;
@@ -69,15 +71,23 @@ public class WinHandler {
     private static final int MAX_CONTROLLERS = 4;
     private static final int OSC_DEVICE_ID = -1;
     private FakeInputWriter[] writers = new FakeInputWriter[MAX_CONTROLLERS];
-    private Map<Integer, Integer> deviceToSlot = new HashMap<>();
+    // Read by the vibration thread as well, so it must tolerate concurrent changes.
+    private final Map<Integer, Integer> deviceToSlot = new java.util.concurrent.ConcurrentHashMap<>();
     private Set<Integer> usedSlots = new HashSet<>();
     private String fakeInputBasePath;
+    // Output is held back until prepareGamepadsForWine() has run.
+    private volatile boolean gamepadsReady = false;
+    // The one fake pad created before Wine starts. It has no owner yet: the first device that
+    // really sends input (physical pad or on-screen pad) takes it over, so the game sees a single
+    // pad (pad A) that is the one actually being played, never an idle extra one.
+    private int pendingSlot = -1;
     private LocalServerSocket vibrationServer;
     private volatile boolean vibrationRunning = false;
-    private boolean[] vibrationEnabledSlots = new boolean[MAX_CONTROLLERS]; // per-slot vibration toggle
+    private boolean[] vibrationEnabledSlots = new boolean[MAX_CONTROLLERS];
 
-    private boolean xinputDisabled;
-    private boolean xinputDisabledInitialized = false;
+    // GamepadMode.NONE: the game gets no gamepad at all — no slot is ever assigned, so no fake
+    // evdev node is created and Wine enumerates nothing (touch-controls and physical pads alike).
+    private volatile boolean gamepadEnabled = true;
 
     private int fallbackSlot = -1;
 
@@ -94,6 +104,14 @@ public class WinHandler {
 
             @Override
             public void onInputDeviceRemoved(int deviceId) {
+                // Drop whatever the pad was holding (buttons, keys/mouse from its bindings) before
+                // its slot goes, so nothing stays pressed in the game or comes back on reconnect.
+                ExternalController controller = findKnownController(deviceId);
+                if (controller != null) {
+                    InputControlsView icv = activity.getInputControlsView();
+                    if (icv != null) icv.releaseExternalController(controller);
+                    controller.resetState();
+                }
                 releaseSlot(deviceId);
             }
 
@@ -105,7 +123,6 @@ public class WinHandler {
 
         preferences = PreferenceManager.getDefaultSharedPreferences(activity.getBaseContext());
 
-        // Load per-slot vibration preferences (default: enabled)
         for (int i = 0; i < MAX_CONTROLLERS; i++) {
             vibrationEnabledSlots[i] = preferences.getBoolean("vibration_slot_" + i, true);
         }
@@ -130,11 +147,16 @@ public class WinHandler {
         if (command.isEmpty())
             return;
 
+        // The `split` function here should be sensitive to paths with spaces.
+        // Instead of splitting, let's assume that command is directly provided in two
+        // parts: filename and parameters.
+        // Adjust command splitting based on whether it contains quotes.
 
         String filename;
         String parameters;
 
         if (command.contains("\"")) {
+            // If the command is quoted, extract the quoted part as the filename
             int firstQuote = command.indexOf("\"");
             int lastQuote = command.lastIndexOf("\"");
             filename = command.substring(firstQuote + 1, lastQuote);
@@ -144,6 +166,7 @@ public class WinHandler {
                 parameters = "";
             }
         } else {
+            // Standard split when no quotes
             String[] cmdList = command.split(" ", 2);
             filename = cmdList[0];
             if (cmdList.length > 1) {
@@ -217,8 +240,16 @@ public class WinHandler {
         });
     }
 
+    // Touch Mode "Off": every mouse event bound for Windows (relative mouse, stick/button mouse
+    // elements, physical mouse) is dropped here. Mirrors XServer.isMouseDisabled().
+    private volatile boolean mouseDisabled = false;
+
+    public void setMouseDisabled(boolean mouseDisabled) {
+        this.mouseDisabled = mouseDisabled;
+    }
+
     public void mouseEvent(int flags, int dx, int dy, int wheelDelta) {
-        if (!initReceived)
+        if (!initReceived || mouseDisabled)
             return;
         addAction(() -> {
             sendData.rewind();
@@ -229,18 +260,6 @@ public class WinHandler {
             sendData.putShort((short) dy);
             sendData.putShort((short) wheelDelta);
             sendData.put((byte) ((flags & MouseEventFlags.MOVE) != 0 ? 1 : 0)); // cursor pos feedback
-            sendPacket(CLIENT_PORT);
-        });
-    }
-
-    public void keyboardEvent(byte vkey, int flags) {
-        if (!initReceived)
-            return;
-        addAction(() -> {
-            sendData.rewind();
-            sendData.put(RequestCodes.KEYBOARD_EVENT);
-            sendData.put(vkey);
-            sendData.putInt(flags);
             sendPacket(CLIENT_PORT);
         });
     }
@@ -256,6 +275,8 @@ public class WinHandler {
                 sendData.put(RequestCodes.BRING_TO_FRONT);
                 byte[] bytes = processName.getBytes();
                 sendData.putInt(bytes.length);
+                // FIXME: Chinese and Japanese got from winhandler.exe are broken, and they
+                // cause overflow.
                 sendData.put(bytes);
                 sendData.putLong(handle);
             } catch (java.nio.BufferOverflowException e) {
@@ -271,10 +292,6 @@ public class WinHandler {
             actions.add(action);
             actions.notify();
         }
-    }
-
-    public OnGetProcessInfoListener getOnGetProcessInfoListener() {
-        return onGetProcessInfoListener;
     }
 
     public void setOnGetProcessInfoListener(OnGetProcessInfoListener onGetProcessInfoListener) {
@@ -349,13 +366,11 @@ public class WinHandler {
     }
 
     private void triggerVibration(int strong, int weak, int durationMs, int slot) {
-        // Check if vibration is enabled for this slot
-        if (slot >= 0 && slot < MAX_CONTROLLERS && !vibrationEnabledSlots[slot])
+        if (!isValidSlot(slot) || !vibrationEnabledSlots[slot])
             return;
 
-        Vibrator vibrator = null;
+        boolean stop = strong <= 0 && weak <= 0;
 
-        // Find which deviceId owns this slot
         Integer deviceId = null;
         for (Map.Entry<Integer, Integer> entry : deviceToSlot.entrySet()) {
             if (entry.getValue() == slot) {
@@ -363,57 +378,82 @@ public class WinHandler {
                 break;
             }
         }
+        if (deviceId == null) return;
 
-        if (deviceId != null && deviceId == OSC_DEVICE_ID) {
-            // OSC is mapped to this slot — use the phone vibrator
-            vibrator = (Vibrator) activity.getSystemService(Context.VIBRATOR_SERVICE);
-        } else if (deviceId != null) {
-            // Physical controller
-            android.view.InputDevice device = android.view.InputDevice.getDevice(deviceId);
-            if (device != null) {
-                vibrator = device.getVibrator();
-                // Check if the physical controller has vibration capabilities
-                if (vibrator == null || !vibrator.hasVibrator()) {
-                    // Fallback to phone vibrator if OSC is off and no other controller has fallen back
-                    if (!deviceToSlot.containsKey(OSC_DEVICE_ID) && (fallbackSlot == -1 || fallbackSlot == slot)) {
-                        vibrator = (Vibrator) activity.getSystemService(Context.VIBRATOR_SERVICE);
-                        fallbackSlot = slot;
-                    }
-                    else vibrator = null;
-                }
-            }
-        }
-
-        if (vibrator == null || !vibrator.hasVibrator())
+        // On-screen gamepad: the phone vibrates (through TouchHaptics, the vibrator's single
+        // owner, so rumble and touch clicks don't cut each other off).
+        if (deviceId.equals(OSC_DEVICE_ID)) {
+            rumbleOnPhone(slot, strong, weak, durationMs);
             return;
+        }
 
-        if (strong > 0 || weak > 0) {
-            int intensity = Math.max(strong, weak);
-            int amplitude = Math.min(255, Math.max(1, (int) ((intensity / 65535.0f) * 255)));
-            int duration = Math.max(1, durationMs);
+        android.view.InputDevice device = android.view.InputDevice.getDevice(deviceId);
+        if (device == null) return;
 
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                vibrator.vibrate(VibrationEffect.createOneShot(duration, amplitude));
-            } else {
-                vibrator.vibrate(duration);
+        Vibrator vibrator = null;
+        android.os.VibratorManager vibratorManager = null;
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            vibratorManager = device.getVibratorManager();
+            int[] ids = vibratorManager != null ? vibratorManager.getVibratorIds() : new int[0];
+
+            // Dual-motor controller: strong -> first motor, weak -> second.
+            if (ids.length > 1) {
+                vibrateMotor(vibratorManager.getVibrator(ids[0]), stop ? 0 : strong, durationMs);
+                vibrateMotor(vibratorManager.getVibrator(ids[1]), stop ? 0 : weak, durationMs);
+                return;
             }
+            if (ids.length == 1) vibrator = vibratorManager.getVibrator(ids[0]);
         } else {
-            vibrator.cancel();
+            vibrator = device.getVibrator();
+        }
+
+        if (vibrator != null && vibrator.hasVibrator()) {
+            vibrateMotor(vibrator, stop ? 0 : Math.max(strong, weak), durationMs);
+            return;
+        }
+
+        // Controller without a motor: one such slot may fall back to the phone, unless the
+        // on-screen gamepad already uses it.
+        if (!deviceToSlot.containsKey(OSC_DEVICE_ID) && (fallbackSlot == -1 || fallbackSlot == slot)) {
+            fallbackSlot = slot;
+            rumbleOnPhone(slot, strong, weak, durationMs);
         }
     }
 
-    public boolean isVibrationEnabledForSlot(int slot) {
-        if (slot >= 0 && slot < MAX_CONTROLLERS)
-            return vibrationEnabledSlots[slot];
-        return false;
+    private void rumbleOnPhone(int slot, int strong, int weak, int durationMs) {
+        com.winlator.cmod.widget.TouchHaptics.shared(activity).rumble(slot, strong, weak, durationMs);
     }
 
-    public void setVibrationEnabledForSlot(int slot, boolean enabled) {
-        if (slot >= 0 && slot < MAX_CONTROLLERS) {
-            vibrationEnabledSlots[slot] = enabled;
-            preferences.edit().putBoolean("vibration_slot_" + slot, enabled).apply();
+    // A controller's own motor (not shared with touch clicks, so a stop can always cancel).
+    private void vibrateMotor(Vibrator motor, int magnitude, int durationMs) {
+        if (motor == null) return;
+        if (magnitude <= 0) {
+            motor.cancel();
+            return;
         }
+        // evdev replay.length 0 = "until stopped"; a 1 ms pulse used to be played instead.
+        int duration = durationMs > 0 ? durationMs : 10_000;
+        motor.vibrate(VibrationEffect.createOneShot(duration, clampAmplitude(magnitude)));
     }
+
+private int clampAmplitude(int value) {
+    return Math.min(255, Math.max(1, (int) ((value / 65535.0f) * 255)));
+}
+
+private boolean isValidSlot(int slot) {
+    return slot >= 0 && slot < MAX_CONTROLLERS;
+}
+
+public boolean isVibrationEnabledForSlot(int slot) {
+    return isValidSlot(slot) && vibrationEnabledSlots[slot];
+}
+
+public void setVibrationEnabledForSlot(int slot, boolean enabled) {
+    if (isValidSlot(slot)) {
+        vibrationEnabledSlots[slot] = enabled;
+        preferences.edit().putBoolean("vibration_slot_" + slot, enabled).apply();
+    }
+}
 
     public int getMaxControllers() {
         return MAX_CONTROLLERS;
@@ -425,10 +465,6 @@ public class WinHandler {
                 initReceived = true;
 
                 preferences = PreferenceManager.getDefaultSharedPreferences(activity.getBaseContext());
-
-                if (!xinputDisabledInitialized) {
-                    xinputDisabled = preferences.getBoolean("xinput_toggle", false);
-                }
                 synchronized (actions) {
                     actions.notify();
                 }
@@ -461,19 +497,20 @@ public class WinHandler {
                 break;
             }
             case RequestCodes.RELEASE_GAMEPAD: {
+                // Mapping is sticky, nothing to do. (Used to fall through into
+                // CURSOR_POS_FEEDBACK and move the cursor to garbage coordinates.)
+                break;
             }
             case RequestCodes.CURSOR_POS_FEEDBACK: {
                 short x = receiveData.getShort();
                 short y = receiveData.getShort();
                 XServer xServer = activity.getXServer();
-                xServer.pointer.setX(x);
-                xServer.pointer.setY(y);
-                if (activity.getXServerView() != null && activity.getXServerView().getRenderer() != null) {
-                    activity.getXServerView().queueEvent(() -> activity.getXServerView().getRenderer().updateScene());
-                }
+                // Silent for the X clients; the server tells the renderer (and the magnifier) itself.
+                xServer.pointer.setPositionSilently(x, y);
                 break;
             }
             default: {
+                // Handle any other request codes if needed
                 break;
             }
         }
@@ -512,6 +549,7 @@ public class WinHandler {
     }
 
     public void sendGamepadState() {
+        if (!gamepadsReady) return;
         final ControlsProfile profile = activity.getInputControlsView().getProfile();
         if (profile == null) {
             releaseSlot(OSC_DEVICE_ID);
@@ -523,6 +561,9 @@ public class WinHandler {
                 && activity.getInputControlsView().isShowTouchscreenControls();
 
         if (useVirtualGamepad) {
+            // Idle on-screen pad: don't create or claim a pad for it, or it would take pad A away
+            // from a physical controller that is the one being played.
+            if (!deviceToSlot.containsKey(OSC_DEVICE_ID) && gamepadState.isNeutral()) return;
             int slot = assignSlot(OSC_DEVICE_ID);
             if (slot >= 0 && writers[slot] != null) {
                 writers[slot].writeGamepadState(gamepadState);
@@ -533,40 +574,90 @@ public class WinHandler {
 
     }
 
+    /**
+     * Writes the controller's state to its slot. The controller is the one instance per device
+     * (the profile's when the profile has it, see getController), so raw input and the bindings'
+     * output are merged here: unbound inputs pass through, bound ones are replaced.
+     */
     public void sendGamepadState(ExternalController controller) {
-        if (controller == null)
+        if (controller == null || !gamepadsReady)
             return;
 
-        ControlsProfile profile = activity.getInputControlsView().getProfile();
-        if (profile != null) {
-            ExternalController profileController = profile.getController(controller.getDeviceId());
-            if (profileController != null && profileController.getControllerBindingCount() > 0) {
-                // If bindings are present, use the remappedState from the controller
-                // This reverts the single-slot consolidation where the no-arg
-                // sendGamepadState()
-                // was solely responsible for sending remapped states.
-                int slot = assignSlot(controller.getDeviceId());
-                if (slot >= 0 && writers[slot] != null) {
-                    writers[slot].writeGamepadState(controller.remappedState);
-                }
-                return; // Suppress raw state sending if remapped state was sent
-            }
-        }
+        GamepadState output = controller.buildOutputState();
+        // A pad that only reports idle state (a duplicate input node of the same hardware, stick
+        // noise) must not create or claim a pad of its own.
+        if (!deviceToSlot.containsKey(controller.getDeviceId()) && output.isNeutral()) return;
 
         int slot = assignSlot(controller.getDeviceId());
         if (slot >= 0 && writers[slot] != null) {
-            writers[slot].writeGamepadState(controller.state);
+            InputControlsView controlsView = activity.getInputControlsView();
+            TouchpadView touchpad = controlsView != null ? controlsView.getTouchpadView() : null;
+            float cursorSpeed = touchpad != null ? touchpad.getSensitivity() : 1f;
+            writers[slot].writeGamepadState(output, cursorSpeed);
         }
     }
 
     /**
-     * Assign a slot to a device using FCFS. Sticky slots - disconnect keeps
-     * reservation.
+     * UI thread, before the guest starts: if a pad is connected (or the on-screen pad is shown),
+     * creates exactly ONE fake device so Wine finds a pad when it enumerates /dev/input, then
+     * opens the gate. The device is not bound to anyone: the first source that really sends input
+     * takes it (see assignSlot), so the game always gets one pad and the played source owns it.
      */
+    public void prepareGamepadsForWine() {
+        try {
+            if (gamepadEnabled && hasGamepadSource()) reservePendingSlot();
+        } finally {
+            gamepadsReady = true;
+        }
+    }
+
+    private boolean hasGamepadSource() {
+        for (int id : android.view.InputDevice.getDeviceIds()) {
+            android.view.InputDevice device = android.view.InputDevice.getDevice(id);
+            if (device != null && ExternalController.isGameController(device)) return true;
+        }
+        InputControlsView icv = activity.getInputControlsView();
+        ControlsProfile profile = icv != null ? icv.getProfile() : null;
+        if (profile == null) return false;
+        profile.prepareGamepad();
+        return profile.isVirtualGamepad() && icv.isShowTouchscreenControls();
+    }
+
+    private void reservePendingSlot() {
+        if (pendingSlot >= 0) return;
+        for (int slot = 0; slot < MAX_CONTROLLERS; slot++) {
+            if (!usedSlots.contains(slot)) {
+                usedSlots.add(slot);
+                pendingSlot = slot;
+                ensureWriter(slot);
+                Log.d("WinHandler", "Reserved slot " + slot + " for the first active pad");
+                return;
+            }
+        }
+    }
+
+    private void ensureWriter(int slot) {
+        if (fakeInputBasePath != null && writers[slot] == null) {
+            writers[slot] = new FakeInputWriter(fakeInputBasePath, slot);
+            writers[slot].open();
+        }
+    }
+
     private int assignSlot(int deviceId) {
+        if (!gamepadEnabled) return -1;
         Integer existing = deviceToSlot.get(deviceId);
         if (existing != null)
             return existing;
+
+        // The pad that was created before Wine started goes to the first device that is played.
+        if (pendingSlot >= 0) {
+            int slot = pendingSlot;
+            pendingSlot = -1;
+            deviceToSlot.put(deviceId, slot);
+            ensureWriter(slot);
+            Log.d("WinHandler", "Assigned device " + deviceId + " to reserved slot " + slot);
+            return slot;
+        }
 
         for (int slot = 0; slot < MAX_CONTROLLERS; slot++) {
             if (!usedSlots.contains(slot)) {
@@ -587,6 +678,7 @@ public class WinHandler {
     private void releaseSlot(int deviceId) {
         Integer slot = deviceToSlot.remove(deviceId);
         if (slot != null) {
+            com.winlator.cmod.widget.TouchHaptics.shared(activity).stopRumble(slot);
             if (fallbackSlot == slot) fallbackSlot = -1;
             if (writers[slot] != null) {
                 writers[slot].destroy();
@@ -598,16 +690,12 @@ public class WinHandler {
         }
     }
 
-    public void setXInputDisabled(boolean disabled) {
-        this.xinputDisabled = disabled;
-        this.xinputDisabledInitialized = true;
-        Log.d("WinHandler", "XInput Disabled set to: " + xinputDisabled);
+    /** False for GamepadMode.NONE. Set before the guest starts. */
+    public void setGamepadEnabled(boolean enabled) {
+        gamepadEnabled = enabled;
+        Log.d("WinHandler", "Gamepad output " + (enabled ? "enabled" : "disabled (Gamepad API: none)"));
     }
 
-    /**
-     * @param fakeInputPath Path to the fake-input directory (e.g.,
-     *                      /home/xuser/fake-input)
-     */
     public void setFakeInputPath(String fakeInputPath) {
         if (fakeInputPath != null && !fakeInputPath.isEmpty()) {
             this.fakeInputBasePath = fakeInputPath;
@@ -628,8 +716,10 @@ public class WinHandler {
         }
         deviceToSlot.clear();
         usedSlots.clear();
+        pendingSlot = -1;
         controllers.clear();
         fallbackSlot = -1;
+        com.winlator.cmod.widget.TouchHaptics.shared(activity).stopAllRumble();
 
         vibrationRunning = false;
         if (vibrationServer != null) {
@@ -641,7 +731,19 @@ public class WinHandler {
         }
     }
 
+    /**
+     * The single ExternalController for a device: the active profile's instance if the profile has
+     * one for it (so raw state and remapped state live in the same object), otherwise a cached
+     * plain one. Two separate instances used to exist, and the plain one sent its never-filled
+     * remappedState, i.e. zeros, whenever the profile had a binding for the pad.
+     */
     private ExternalController getController(int deviceId) {
+        InputControlsView icv = activity.getInputControlsView();
+        ControlsProfile profile = icv != null ? icv.getProfile() : null;
+        if (profile != null) {
+            ExternalController profileController = profile.getController(deviceId);
+            if (profileController != null) return profileController;
+        }
         if (controllers.containsKey(deviceId)) {
             return controllers.get(deviceId);
         }
@@ -652,19 +754,31 @@ public class WinHandler {
         return controller;
     }
 
-    public boolean onGenericMotionEvent(MotionEvent event) {
-        boolean handled = false;
-        ExternalController controller = getController(event.getDeviceId());
-
-        if (controller != null) {
-            handled = controller.updateStateFromMotionEvent(event);
-            if (handled)
-                sendGamepadState(controller);
+    /** Lookup without creating anything (the device may already be gone). */
+    private ExternalController findKnownController(int deviceId) {
+        InputControlsView icv = activity.getInputControlsView();
+        ControlsProfile profile = icv != null ? icv.getProfile() : null;
+        if (profile != null) {
+            ExternalController profileController = profile.getController(deviceId);
+            if (profileController != null) return profileController;
         }
-        return handled;
+        return controllers.get(deviceId);
+    }
+
+    public boolean onGenericMotionEvent(MotionEvent event) {
+        if (!ExternalController.isJoystickDevice(event)) return false;
+        ExternalController controller = getController(event.getDeviceId());
+        if (controller == null || !controller.updateStateFromMotionEvent(event)) return false;
+
+        // Bindings first (they fill remappedState / drive keys and the mouse), then one write.
+        InputControlsView icv = activity.getInputControlsView();
+        if (icv != null) icv.processExternalControllerMotion(controller);
+        sendGamepadState(controller);
+        return true;
     }
 
     public boolean onKeyEvent(KeyEvent event) {
+        if (!ExternalController.isControllerKeyEvent(event)) return false;
         boolean handled = false;
         ExternalController controller = getController(event.getDeviceId());
 
@@ -683,19 +797,12 @@ public class WinHandler {
         return handled;
     }
 
-    public byte getInputType() {
-        return inputType;
-    }
 
-    public void setInputType(byte inputType) {
-        this.inputType = inputType;
-    }
-
-    public void execWithDelay(String command, int delaySeconds) {
-        if (command == null || command.trim().isEmpty() || delaySeconds < 0)
-            return;
-
-        Executors.newSingleThreadScheduledExecutor().schedule(() -> exec(command), delaySeconds, TimeUnit.SECONDS);
-    }
+    private static final ScheduledExecutorService DELAYED_EXEC =
+            Executors.newSingleThreadScheduledExecutor(runnable -> {
+                Thread thread = new Thread(runnable, "WinHandler-delayed-exec");
+                thread.setDaemon(true);
+                return thread;
+            });
 
 }

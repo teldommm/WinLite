@@ -1,0 +1,219 @@
+package com.winlator.cmod.ui.shortcut
+
+import com.winlator.cmod.R
+import androidx.compose.runtime.SideEffect
+import com.winlator.cmod.ui.theme.AppearOnAdd
+import com.winlator.cmod.ui.theme.RevealSection
+import com.winlator.cmod.ui.uiStr
+import com.winlator.cmod.ui.filemanager.FilePickerDialog
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.winlator.cmod.container.Container
+import com.winlator.cmod.core.FileUtils
+import com.winlator.cmod.ui.settings.SettingsCard
+import com.winlator.cmod.ui.settings.SettingsDivider
+import com.winlator.cmod.ui.theme.controlAccentColor
+import kotlinx.coroutines.delay
+import com.winlator.cmod.ui.theme.WinZShapes
+import com.winlator.cmod.ui.theme.TablerIcons
+
+private data class ShortcutDriveEntryV2(
+    val letter: String,
+    val path: String
+)
+
+private val shortcutDriveLettersV2 = ('D'..'Z').map { it.toString() }
+
+@Composable
+internal fun DriveLettersEditorV2(
+    initialDrives: String,
+    subtitle: String = uiStr(R.string.ui_changes_apply_to_this_container),
+    onChanged: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val entries = remember {
+        mutableStateListOf<ShortcutDriveEntryV2>().apply {
+            Container.drivesIterator(initialDrives).forEach { drive ->
+                val letter = drive.getOrNull(0).orEmpty().uppercase()
+                val path = drive.getOrNull(1).orEmpty()
+                if (letter in shortcutDriveLettersV2) add(ShortcutDriveEntryV2(letter, path))
+            }
+        }
+    }
+    var committedDrives by remember { mutableStateOf(initialDrives) }
+
+    // Picks the folder a drive letter points at, starting where its path field points now. The
+    // picked folder's real path goes straight into the field.
+    val browseDrive: (Int) -> Unit = { index ->
+        FilePickerDialog.showFolder(
+            context,
+            uiStr(R.string.ui_select_folder),
+            FilePickerDialog.nearestDir(entries.getOrNull(index)?.path)
+        ) { dir ->
+            if (index in entries.indices) entries[index] = entries[index].copy(path = dir.absolutePath)
+        }
+    }
+
+    val serialized = entries
+        .filter { it.path.trim().isNotEmpty() }
+        .joinToString("") { "${it.letter}:${it.path.trim()}" }
+
+    LaunchedEffect(serialized) {
+        delay(180)
+        if (serialized != committedDrives) {
+            committedDrives = serialized
+            onChanged(serialized)
+        }
+    }
+
+    SettingsCard {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(uiStr(R.string.ui_drive_letters), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            val nextLetter = shortcutDriveLettersV2.firstOrNull { candidate -> entries.none { it.letter == candidate } }
+            IconButton(
+                onClick = { if (nextLetter != null) entries.add(ShortcutDriveEntryV2(nextLetter, "")) },
+                enabled = nextLetter != null
+            ) {
+                Icon(TablerIcons.Plus, uiStr(R.string.ui_add_drive))
+            }
+        }
+
+        RevealSection(visible = entries.isEmpty()) {
+            Text(
+                uiStr(R.string.ui_no_custom_drives),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        // Rows past the count seen last time are the ones just added: they unfold in.
+        val knownRows = remember { intArrayOf(entries.size) }
+        SideEffect { knownRows[0] = entries.size }
+        run {
+            entries.forEachIndexed { index, entry ->
+                AppearOnAdd(isNew = index >= knownRows[0]) {
+                SettingsDivider()
+                ShortcutDriveLetterRowV2(
+                    entry = entry,
+                    availableLetters = shortcutDriveLettersV2.filter { letter ->
+                        letter == entry.letter || entries.none { it.letter == letter }
+                    },
+                    onLetter = { letter -> entries[index] = entry.copy(letter = letter) },
+                    onPath = { path -> entries[index] = entry.copy(path = path) },
+                    onBrowse = { browseDrive(index) },
+                    onRemove = { entries.removeAt(index) }
+                )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShortcutDriveLetterRowV2(
+    entry: ShortcutDriveEntryV2,
+    availableLetters: List<String>,
+    onLetter: (String) -> Unit,
+    onPath: (String) -> Unit,
+    onBrowse: () -> Unit,
+    onRemove: () -> Unit
+) {
+    var letterMenuOpen by remember(entry.letter) { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Box {
+            Surface(
+                onClick = { letterMenuOpen = true },
+                modifier = Modifier.width(72.dp),
+                shape = WinZShapes.Small,
+                color = MaterialTheme.colorScheme.surfaceVariant
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 15.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("${entry.letter}:", fontWeight = FontWeight.SemiBold)
+                    Icon(TablerIcons.ChevronDown, null)
+                }
+            }
+            DropdownMenu(
+                expanded = letterMenuOpen,
+                onDismissRequest = { letterMenuOpen = false },
+                shape = WinZShapes.Medium,
+                containerColor = MaterialTheme.colorScheme.surface
+            ) {
+                val accent = controlAccentColor()
+                availableLetters.forEach { letter ->
+                    val isSelected = letter == entry.letter
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                "$letter:",
+                                color = if (isSelected) accent else MaterialTheme.colorScheme.onSurface,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        },
+                        trailingIcon = { if (isSelected) Icon(TablerIcons.Check, null, tint = accent) },
+                        onClick = {
+                            onLetter(letter)
+                            letterMenuOpen = false
+                        }
+                    )
+                }
+            }
+        }
+
+        OutlinedTextField(
+            value = entry.path,
+            onValueChange = onPath,
+            modifier = Modifier.weight(1f),
+            singleLine = true,
+            label = { Text(uiStr(R.string.ui_path)) },
+            placeholder = { Text("/storage/emulated/0/...", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            shape = WinZShapes.Small
+        )
+        IconButton(onClick = onBrowse) { Icon(TablerIcons.FolderOpen, uiStr(R.string.ui_choose_folder)) }
+        IconButton(onClick = onRemove) { Icon(TablerIcons.Trash, uiStr(R.string.ui_remove_drive)) }
+    }
+}

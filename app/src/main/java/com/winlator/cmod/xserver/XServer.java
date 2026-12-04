@@ -1,88 +1,51 @@
 package com.winlator.cmod.xserver;
 
-import android.graphics.Rect;
-import android.util.Log;
-import android.util.SparseArray;
+import android.graphics.Bitmap;
 
-import com.winlator.cmod.math.Mathf;
-import com.winlator.cmod.renderer.VulkanRenderer;
+import com.winlator.cmod.widget.NativeX11View;
+import com.winlator.cmod.widget.XServerRendererView;
+import com.winlator.cmod.winhandler.MouseEventFlags;
 import com.winlator.cmod.winhandler.WinHandler;
-import com.winlator.cmod.xserver.extensions.BigReqExtension;
-import com.winlator.cmod.xserver.extensions.DRI3Extension;
-import com.winlator.cmod.xserver.extensions.Extension;
-import com.winlator.cmod.xserver.extensions.MITSHMExtension;
-import com.winlator.cmod.xserver.extensions.PresentExtension;
-import com.winlator.cmod.xserver.extensions.SyncExtension;
-import com.winlator.cmod.xserver.extensions.XInput2Extension;
 
-import java.nio.charset.Charset;
-import java.util.EnumMap;
-import java.util.concurrent.locks.ReentrantLock;
+import java.nio.ByteBuffer;
 
+/** Android input and window queries for the native Ludashi X11 server. */
 public class XServer {
-    public enum Lockable {WINDOW_MANAGER, PIXMAP_MANAGER, DRAWABLE_MANAGER, GRAPHIC_CONTEXT_MANAGER, INPUT_DEVICE, CURSOR_MANAGER, SHMSEGMENT_MANAGER}
-    public static final short VERSION = 11;
-    public static final String VENDOR_NAME = "Elbrus Technologies, LLC";
-    public static final Charset LATIN1_CHARSET = Charset.forName("latin1");
-    public final SparseArray<Extension> extensions = new SparseArray<>();
+    private static final int WHEEL_DELTA = 120;
     public final ScreenInfo screenInfo;
-    public final PixmapManager pixmapManager;
-    public final ResourceIDs resourceIDs = new ResourceIDs(128);
-    public final GraphicsContextManager graphicsContextManager = new GraphicsContextManager();
-    public final SelectionManager selectionManager;
-    public final DrawableManager drawableManager;
-    public final WindowManager windowManager;
-    public final CursorManager cursorManager;
-    public final Keyboard keyboard = Keyboard.createKeyboard(this);
     public final Pointer pointer = new Pointer(this);
-    public final InputDeviceManager inputDeviceManager;
-    public final GrabManager grabManager;
-    private boolean isGrabbed = false;
-    private XClient grabbingClient = null;
-    private SHMSegmentManager shmSegmentManager;
-    private VulkanRenderer renderer;
-    private WinHandler winHandler;
-    private final EnumMap<Lockable, ReentrantLock> locks = new EnumMap<>(Lockable.class);
-    private boolean relativeMouseMovement = false;
-    private boolean simulateTouchScreen = false;
+    private final SurfaceFormat surfaceFormat;
+    private volatile WinHandler winHandler;
+    private volatile XServerRendererView xServerView;
+    private volatile boolean relativeMouseMovement = false;
+    private volatile boolean simulateTouchScreen = false;
+    private volatile boolean disableMouse = false;
+    private volatile int relativeButtons;
+    public final Keyboard keyboard = new Keyboard(this);
+    private volatile int shiftDown; // bit 0 = Shift_L, bit 1 = Shift_R, as injected through here
 
-    public XServer(ScreenInfo screenInfo) {
-        Log.d("XServer", "Creating xServer " + screenInfo);
+    public XServer(ScreenInfo screenInfo, SurfaceFormat surfaceFormat) {
         this.screenInfo = screenInfo;
-        for (Lockable lockable : Lockable.values()) locks.put(lockable, new ReentrantLock());
-
-        pixmapManager = new PixmapManager();
-        drawableManager = new DrawableManager(this);
-        cursorManager = new CursorManager(drawableManager);
-        windowManager = new WindowManager(screenInfo, drawableManager);
-        selectionManager = new SelectionManager(windowManager);
-        inputDeviceManager = new InputDeviceManager(this);
-        grabManager = new GrabManager(this);
-
-        DesktopHelper.attachTo(this);
-        setupExtensions();
+        this.surfaceFormat = surfaceFormat != null ? surfaceFormat : SurfaceFormat.DEFAULT;
     }
 
-    public boolean isRelativeMouseMovement() {
-        return relativeMouseMovement;
+    public SurfaceFormat getSurfaceFormat() {
+        return surfaceFormat;
     }
 
-    public void setRelativeMouseMovement(boolean relativeMouseMovement) {
-        this.relativeMouseMovement = relativeMouseMovement;
+    // ------------------------------------------------------------------ view, WinHandler
+
+    public void setXServerView(XServerRendererView view) {
+        this.xServerView = view;
     }
 
-    public boolean isSimulateTouchScreen() { return simulateTouchScreen; }
-
-    public void setSimulateTouchScreen(boolean simulateTouchScreen) {
-        this.simulateTouchScreen = simulateTouchScreen;
+    NativeX11View nativeView() {
+        XServerRendererView view = getXServerView();
+        return view instanceof NativeX11View ? (NativeX11View) view : null;
     }
 
-    public VulkanRenderer getRenderer() {
-        return renderer;
-    }
-
-    public void setRenderer(VulkanRenderer renderer) {
-        this.renderer = renderer;
+    public XServerRendererView getXServerView() {
+        return this.xServerView;
     }
 
     public WinHandler getWinHandler() {
@@ -91,138 +54,121 @@ public class XServer {
 
     public void setWinHandler(WinHandler winHandler) {
         this.winHandler = winHandler;
+        if (winHandler != null) winHandler.setMouseDisabled(disableMouse);
     }
 
-    public SHMSegmentManager getSHMSegmentManager() {
-        return shmSegmentManager;
+    // ------------------------------------------------------------------ input state
+
+    public boolean isRelativeMouseMovement() {
+        return relativeMouseMovement;
     }
 
-    public void setSHMSegmentManager(SHMSegmentManager shmSegmentManager) {
-        this.shmSegmentManager = shmSegmentManager;
+    public synchronized void setRelativeMouseMovement(boolean relativeMouseMovement) {
+        if (this.relativeMouseMovement != relativeMouseMovement) releasePointerButtons();
+        this.relativeMouseMovement = relativeMouseMovement;
+        NativeX11View view = nativeView();
+        if (view != null) view.setRawInputEnabled(!relativeMouseMovement);
     }
 
-    private class SingleXLock implements XLock {
-        private final ReentrantLock lock;
-
-        private SingleXLock(Lockable lockable) {
-            this.lock = locks.get(lockable);
-            lock.lock();
-        }
-
-        @Override
-        public void close() {
-            lock.unlock();
-        }
+    /**
+     * Touch Mode "Touchscreen": the pointer is driven as a touchscreen. The Java server only kept
+     * the flag (the activity decides what it means), and so does this one.
+     */
+    public void setSimulateTouchScreen(boolean simulateTouchScreen) {
+        this.simulateTouchScreen = simulateTouchScreen;
     }
 
-    private class MultiXLock implements XLock {
-        private final Lockable[] lockables;
+    public boolean isSimulateTouchScreen() {
+        return simulateTouchScreen;
+    }
 
-        private MultiXLock(Lockable[] lockables) {
-            this.lockables = lockables;
-            for (Lockable lockable : lockables) locks.get(lockable).lock();
-        }
-
-        @Override
-        public void close() {
-            for (int i = lockables.length - 1; i >= 0; i--) {
-                locks.get(lockables[i]).unlock();
+    /**
+     * Touch Mode "Off": no mouse input reaches the game from any source (finger, physical mouse,
+     * layout elements, captured pointer, relative mouse). The X pointer is blocked in the server,
+     * the Windows-side mouse in {@link WinHandler#mouseEvent}. The drawn cursor is the caller's
+     * business (the activity hides it), so this does not touch the view.
+     */
+    public synchronized void setMouseDisabled(boolean mouseDisabled) {
+        if (mouseDisabled && !this.disableMouse) {
+            // Release what is held first: once the flag is set these releases would be dropped
+            // and a button would stay pressed in the game.
+            releasePointerButtons();
+            WinHandler wh = winHandler;
+            if (wh != null && relativeMouseMovement) {
+                wh.mouseEvent(MouseEventFlags.LEFTUP, 0, 0, 0);
+                wh.mouseEvent(MouseEventFlags.RIGHTUP, 0, 0, 0);
+                wh.mouseEvent(MouseEventFlags.MIDDLEUP, 0, 0, 0);
             }
         }
+        this.disableMouse = mouseDisabled;
+        WinHandler wh = winHandler;
+        if (wh != null) wh.setMouseDisabled(mouseDisabled);
     }
 
-    public XLock lock(Lockable lockable) {
-        return new SingleXLock(lockable);
+    public boolean isMouseDisabled() {
+        return this.disableMouse;
     }
 
-    public XLock lock(Lockable... lockables) {
-        return new MultiXLock(lockables);
-    }
+    // ------------------------------------------------------------------ input injection
 
-    public XLock lockAll() {
-        return new MultiXLock(Lockable.values());
-    }
-
-    public Extension getExtensionByName(String name) {
-        for (int i = 0; i < extensions.size(); i++) {
-            Extension extension = extensions.valueAt(i);
-            if (extension.getName().equals(name)) return extension;
-        }
-        return null;
-    }
-
+    /** Continuous movement of an absolute input source: also reported as raw (XI2) motion. */
     public void injectPointerMove(int x, int y) {
-        try (XLock lock = lock(Lockable.WINDOW_MANAGER, Lockable.INPUT_DEVICE)) {
-            pointer.setPosition(x, y);
-        }
+        NativeX11View view = nativeView();
+        if (view != null && !disableMouse) view.moveAbsolute(x, y);
     }
 
+    /**
+     * Jump of an absolute input source to a new position (a finger or the stylus touching down
+     * somewhere else): moves the cursor without raw (XI2) motion, so games reading raw input do
+     * not see the jump as a sudden flick.
+     */
+    public void injectPointerWarp(int x, int y) {
+        NativeX11View view = nativeView();
+        if (view != null && !disableMouse) view.warpPointer(x, y);
+    }
+
+    /** Relative movement (touchpad, captured mouse, stick): the delta is the raw (XI2) motion. */
     public void injectPointerMoveDelta(int dx, int dy) {
-        try (XLock lock = lock(Lockable.WINDOW_MANAGER, Lockable.INPUT_DEVICE)) {
-            int minX = 0, minY = 0;
-            int maxX = screenInfo.width - 1, maxY = screenInfo.height - 1;
-            short clampedX = 0, clampedY = 0;
+        NativeX11View view = nativeView();
+        if (view != null && !disableMouse) view.moveRelative(dx, dy);
+    }
 
-            Rect confinement = grabManager.getConfinementBounds();
-            if (confinement != null) {
-                minX = Math.max(minX, confinement.left);
-                minY = Math.max(minY, confinement.top);
-                maxX = Math.min(maxX, confinement.right - 1);
-                maxY = Math.min(maxY, confinement.bottom - 1);
+    public void injectPointerButtonPress(Pointer.Button button) {
+        injectPointerButton(button, true);
+    }
 
-                clampedX = (short) Mathf.clamp(pointer.getX() + dx, minX, maxX);
-                clampedY = (short) Mathf.clamp(pointer.getY() + dy, minY, maxY);
+    public void injectPointerButtonRelease(Pointer.Button button) {
+        injectPointerButton(button, false);
+    }
 
-                pointer.setPosition(clampedX, clampedY);
-            } else {
-                short softMarginX = (short)(screenInfo.width * 0.05f);
-                short softMarginY = (short)(screenInfo.height * 0.05f);
-                short x = (short)Mathf.clamp(pointer.getX() + dx, -softMarginX, screenInfo.width - 1 + softMarginX);
-                short y = (short)Mathf.clamp(pointer.getY() + dy, -softMarginY, screenInfo.height - 1 + softMarginY);
+    boolean isPointerButtonPressed(Pointer.Button button) {
+        int mask = 1 << button.code();
+        if (relativeMouseMovement) return (relativeButtons & mask) != 0;
+        NativeX11View view = nativeView();
+        return view != null && (view.pointerState(2) & mask) != 0;
+    }
 
-                pointer.setPosition(x, y);
-
-                clampedX = x;
-                clampedY = y;
-
-                if (x < 0) {
-                    clampedX = 0;
-                }
-                else if (x > screenInfo.width - 1) {
-                    clampedX = (short) (screenInfo.width - 1);
-                }
-                if (y < 0) {
-                    clampedY = 0;
-                }
-                else if (y > screenInfo.height - 1) {
-                    clampedY = (short) (screenInfo.height - 1);
-                }
-
-                pointer.setX(clampedX);
-                pointer.setY(clampedY);
-            }
-
-            XInput2Extension xi = getExtension(XInput2Extension.MAJOR_OPCODE);
-            xi.emitRawMotion(2, dx, dy);
+    private void releasePointerButtons() {
+        for (Pointer.Button button : Pointer.Button.values()) {
+            if (isPointerButtonPressed(button)) injectPointerButtonRelease(button);
         }
     }
 
-    public void injectPointerButtonPress(Pointer.Button buttonCode) {
-        try (XLock lock = lock(Lockable.WINDOW_MANAGER, Lockable.INPUT_DEVICE)) {
-            pointer.setButton(buttonCode, true);
-
-            XInput2Extension xi = getExtension(XInput2Extension.MAJOR_OPCODE);
-            xi.emitRawButton(2, buttonCode.code(), true);
+    private synchronized void injectPointerButton(Pointer.Button button, boolean down) {
+        if (disableMouse) return;
+        if (relativeMouseMovement) {
+            int mask = 1 << button.code();
+            if (((relativeButtons & mask) != 0) == down) return;
+            relativeButtons = down ? relativeButtons | mask : relativeButtons & ~mask;
+            WinHandler handler = winHandler;
+            int flags = MouseEventFlags.getFlagFor(button, down);
+            int wheel = button == Pointer.Button.BUTTON_SCROLL_UP ? WHEEL_DELTA : -WHEEL_DELTA;
+            if (handler != null && flags != 0 && (flags != MouseEventFlags.WHEEL || down))
+                handler.mouseEvent(flags, 0, 0, flags == MouseEventFlags.WHEEL ? wheel : 0);
+            return;
         }
-    }
-
-    public void injectPointerButtonRelease(Pointer.Button buttonCode) {
-        try (XLock lock = lock(Lockable.WINDOW_MANAGER, Lockable.INPUT_DEVICE)) {
-            pointer.setButton(buttonCode, false);
-
-            XInput2Extension xi = getExtension(XInput2Extension.MAJOR_OPCODE);
-            xi.emitRawButton(2, buttonCode.code(), false);
-        }
+        NativeX11View view = nativeView();
+        if (view != null) view.button(button, down);
     }
 
     public void injectKeyPress(XKeycode xKeycode) {
@@ -230,59 +176,43 @@ public class XServer {
     }
 
     public void injectKeyPress(XKeycode xKeycode, int keysym) {
-        try (XLock lock = lock(Lockable.WINDOW_MANAGER, Lockable.INPUT_DEVICE)) {
-            keyboard.setKeyPress(xKeycode.id, keysym);
-        }
+        trackShift(xKeycode, true);
+        NativeX11View view = nativeView();
+        if (view != null) view.key(xKeycode.id & 0xff, keysym, true);
     }
 
     public void injectKeyRelease(XKeycode xKeycode) {
-        try (XLock lock = lock(Lockable.WINDOW_MANAGER, Lockable.INPUT_DEVICE)) {
-            keyboard.setKeyRelease(xKeycode.id);
-        }
+        trackShift(xKeycode, false);
+        NativeX11View view = nativeView();
+        if (view != null) view.key(xKeycode.id & 0xff, 0, false);
     }
 
-    public void setRenderingEnabled(boolean enabled) {
-        windowManager.setRenderingEnabled(enabled);
+    private void trackShift(XKeycode k, boolean down) {
+        int bit = k == XKeycode.KEY_SHIFT_L ? 1 : k == XKeycode.KEY_SHIFT_R ? 2 : 0;
+        if (bit == 0) return;
+        shiftDown = down ? (shiftDown | bit) : (shiftDown & ~bit);
     }
 
-    private void registerExtension(Extension ext, int[] nextEventId, int[] nextErrorId) {
-        if (ext.getNumEvents() > 0) {
-            ext.setFirstEventId((byte) nextEventId[0]);
-            nextEventId[0] += ext.getNumEvents();
-        }
-        if (ext.getNumErrors() > 0) {
-            ext.setFirstErrorId((byte) nextErrorId[0]);
-            nextErrorId[0] += ext.getNumErrors();
-        }
-        extensions.put(ext.getMajorOpcode(), ext);
+    boolean isShiftHeld() {
+        return shiftDown != 0;
     }
 
-    private void setupExtensions() {
-        int[] nextEventId = {64};
-        int[] nextErrorId = {128};
-
-        registerExtension(new BigReqExtension(),    nextEventId, nextErrorId);
-        registerExtension(new MITSHMExtension(),    nextEventId, nextErrorId);
-        registerExtension(new DRI3Extension(),      nextEventId, nextErrorId);
-        registerExtension(new PresentExtension(),   nextEventId, nextErrorId);
-        registerExtension(new SyncExtension(),      nextEventId, nextErrorId);
-        registerExtension(new XInput2Extension(),   nextEventId, nextErrorId);
+    /** The first window whose WM_CLASS contains the executable's name, or 0. */
+    public int findWindowByProcessName(String exeName) {
+        NativeX11View view = nativeView();
+        return view != null && exeName != null ? view.findWindowByProcessName(exeName) : 0;
     }
 
-    public <T extends Extension> T getExtension(int opcode) {
-        return (T)extensions.get(opcode);
+    /** The icon a window sets for itself, or null. */
+    public Bitmap getWindowIcon(int window) {
+        NativeX11View view = nativeView();
+        byte[] data = view != null ? view.windowIcon(window) : null;
+        if (data == null || data.length < 8) return null;
+        ByteBuffer buf = ByteBuffer.wrap(data).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        int w = buf.getInt(0), h = buf.getInt(4);
+        if (w <= 0 || h <= 0 || (long) w * h > (data.length - 8) / 4) return null;
+        Bitmap bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(data, 8, w * h * 4).slice());
+        return bitmap;
     }
-
-    public synchronized void setGrabbed(boolean grabbed, XClient client) {
-        this.isGrabbed = grabbed;
-        this.grabbingClient = client;
-    }
-
-    public synchronized boolean isGrabbedBy(XClient client) {
-        if (this.isGrabbed) {
-            return this.grabbingClient == client;
-        }
-        return false;
-    }
-
 }

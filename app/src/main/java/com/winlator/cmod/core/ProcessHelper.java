@@ -44,7 +44,87 @@ public abstract class ProcessHelper {
         Log.d("ProcessHelper", "Process killed with pid: " + pid);
     }
 
+    /** File the Vulkan wrapper watches (WRAPPER_PIPELINE_CACHE_REQUEST); set when Wine is launched. */
+    public static volatile String pipelineCacheRequestPath;
+    private static final long PIPELINE_CACHE_SAVE_TIMEOUT_MS = 30000;
+
+    /**
+     * Asks the Vulkan wrapper of every running Wine process to write its pipeline cache to disk and
+     * waits for the answer. Wine is stopped with SIGTERM and killed 1.5 s later, which is far too
+     * little to serialize a big cache, so without this a game that is closed from the menu never
+     * keeps what it compiled. Does nothing when no wrapper is listening (cache off, stale markers).
+     * Must be called with the Wine processes running (not stopped) and off the main thread.
+     */
+    public static void requestPipelineCacheSave() {
+        final String request = pipelineCacheRequestPath;
+        if (request == null) return;
+        final File requestFile = new File(request);
+        final File dir = requestFile.getParentFile();
+        if (dir == null) return;
+        try {
+            if (listLiveCacheListeners(dir, requestFile.getName()).isEmpty()) return;
+
+            final String token = Long.toString(System.nanoTime());
+            final File doneFile = new File(request + ".done");
+            // Written in one piece; the wrapper compares the whole content with the last token.
+            java.nio.file.Files.write(requestFile.toPath(), token.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            Log.i("ProcessHelper", "Asked the wrapper to save the pipeline cache");
+
+            final long deadline = System.currentTimeMillis() + PIPELINE_CACHE_SAVE_TIMEOUT_MS;
+            while (System.currentTimeMillis() < deadline) {
+                if (doneFile.isFile() && token.equals(new String(
+                        java.nio.file.Files.readAllBytes(doneFile.toPath()),
+                        java.nio.charset.StandardCharsets.UTF_8))) {
+                    Log.i("ProcessHelper", "Pipeline cache saved");
+                    return;
+                }
+                // Every process that listened is gone: nobody is going to answer
+                if (listLiveCacheListeners(dir, requestFile.getName()).isEmpty()) return;
+                Thread.sleep(100);
+            }
+            Log.w("ProcessHelper", "Pipeline cache save timed out");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            Log.w("ProcessHelper", "Pipeline cache save request failed: " + e);
+        }
+    }
+
+    /** Processes that have a wrapper pipeline cache open: "<request>.alive.<pid>" with a live pid. */
+    private static List<Integer> listLiveCacheListeners(File dir, String requestName) {
+        final ArrayList<Integer> result = new ArrayList<>();
+        final String prefix = requestName + ".alive.";
+        final String[] names = dir.list();
+        if (names == null) return result;
+        for (String name : names) {
+            if (!name.startsWith(prefix)) continue;
+            try {
+                int pid = Integer.parseInt(name.substring(prefix.length()));
+                if (new File("/proc/" + pid).exists()) result.add(pid);
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return result;
+    }
+
+    /** Forgets what an earlier session left behind. */
+    public static void clearPipelineCacheRequest(String request) {
+        if (request == null) return;
+        final File requestFile = new File(request);
+        final File dir = requestFile.getParentFile();
+        if (dir == null) return;
+        final String[] names = dir.list();
+        if (names == null) return;
+        for (String name : names) {
+            if (name.equals(requestFile.getName()) || name.startsWith(requestFile.getName() + ".")) {
+                //noinspection ResultOfMethodCallIgnored
+                new File(dir, name).delete();
+            }
+        }
+    }
+
     public static void terminateAllWineProcesses() {
+        requestPipelineCacheSave();
         for (String process : listRunningWineProcesses()) {
             terminateProcess(Integer.parseInt(process));
         }
@@ -75,8 +155,10 @@ public abstract class ProcessHelper {
     }
 
     public static int exec(String command, String[] envp, File workingDir, Callback<Integer> terminationCallback) {
-        Log.d("ProcessHelper", "env: " + Arrays.toString(envp) + "\ncmd: " + command);
+        // The environment is not logged: it can hold a Steam login token.
+        Log.d("ProcessHelper", "cmd: " + command);
 
+        // Store env vars for future use
         EnvironmentManager.setEnvVars(envp);
 
         int pid = -1;
@@ -95,6 +177,7 @@ public abstract class ProcessHelper {
             }
             java.lang.Process process = pb.start();
 
+            // Accessing hidden field
             Log.d("ProcessHelper", "Accessing hidden field to get PID");
             Field pidField = process.getClass().getDeclaredField("pid");
             pidField.setAccessible(true);
@@ -219,16 +302,6 @@ public abstract class ProcessHelper {
         return result.toArray(new String[0]);
     }
 
-    public static String getAffinityMaskAsHexString(String cpuList) {
-        String[] values = cpuList.split(",");
-        int affinityMask = 0;
-        for (String value : values) {
-            byte index = Byte.parseByte(value);
-            affinityMask |= (int)Math.pow(2, index);
-        }
-        return Integer.toHexString(affinityMask);
-    }
-
     public static int getAffinityMask(String cpuList) {
         if (cpuList == null || cpuList.isEmpty()) return 0;
         String[] values = cpuList.split(",");
@@ -262,23 +335,63 @@ public abstract class ProcessHelper {
         List<String> filterList = Arrays.asList(filters);
         allPids = proc.list(new FilenameFilter(){
             public boolean accept(File proc, String filename){
-                return new File(proc, filename).isDirectory() && filename.matches("[0-9]+");
+                return new File(proc, filename).isDirectory() && Character.isDigit(filename.charAt(0));
             }
         });
+        if (allPids == null) return filteredPids;
 
         for (int index = 0; index < allPids.length; index++){
             String data = "";
-            try {
-                FileInputStream fr = new FileInputStream(proc + "/" + allPids[index] + "/stat");
-                BufferedReader br = new BufferedReader(new InputStreamReader(fr));
+            // Closed here: left to the GC, every call held one descriptor per process until a
+            // collection (and this runs every few seconds, every 50 ms while exiting).
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(
+                    new FileInputStream(proc + "/" + allPids[index] + "/stat")))) {
                 data = br.readLine();
             }
             catch (IOException e) {}
+            if (data == null) data = "";
+
+            String cmdline = readCmdline(proc, allPids[index]);
+            String haystack = data + " " + cmdline;
             for (String filter : filterList) {
-                if (data.contains(filter))
+                if (haystack.contains(filter)) {
                     filteredPids.add(allPids[index]);
+                    break;
+                }
             }
         }
         return filteredPids;
     }
+
+    private static String readCmdline(File proc, String pid) {
+        try (FileInputStream stream =
+                     new FileInputStream(new File(proc, pid + "/cmdline"))) {
+            byte[] buffer = new byte[512];
+            int count = stream.read(buffer);
+            if (count <= 0) return "";
+
+            StringBuilder commandLine = new StringBuilder(count);
+            for (int i = 0; i < count; i++)
+                commandLine.append(buffer[i] == 0 ? ' ' : (char)buffer[i]);
+            return commandLine.toString();
+        }
+        catch (Exception e) {
+            return "";
+        }
+    }
+
+    public static int getProcessAffinityMask(int pid) {
+        try (BufferedReader br = new BufferedReader(
+                new InputStreamReader(new FileInputStream("/proc/" + pid + "/status")))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (line.startsWith("Cpus_allowed:")) {
+                    String hex = line.substring("Cpus_allowed:".length()).trim();
+                    return (int) Long.parseLong(hex, 16);
+                }
+            }
+        } catch (Exception e) {}
+        return 0;
+    }
+
 }

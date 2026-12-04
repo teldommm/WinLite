@@ -2,10 +2,15 @@ package com.winlator.cmod.core;
 
 import androidx.annotation.NonNull;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 
 public class EnvVars implements Iterable<String> {
+    private static final String STRUCTURED_PREFIX = "@env:";
     private final LinkedHashMap<String, String> data = new LinkedHashMap<>();
 
     public EnvVars() {}
@@ -20,13 +25,21 @@ public class EnvVars implements Iterable<String> {
 
     public void putAll(String values) {
         if (values == null || values.isEmpty()) return;
-        String[] parts = values.split(" ");
-        for (String part : parts) {
-            int index = part.indexOf("=");
-            String name = part.substring(0, index);
-            String value = part.substring(index+1);
-            data.put(name, value);
+        if (values.startsWith(STRUCTURED_PREFIX)) {
+            try {
+                JSONArray entries = new JSONArray(values.substring(STRUCTURED_PREFIX.length()));
+                for (int i = 0; i < entries.length(); i++) putEntry(entries.optString(i));
+                return;
+            } catch (JSONException ignored) {
+                // Legacy names can begin with the same characters.
+            }
         }
+        for (String entry : values.trim().split("\\s+")) putEntry(entry);
+    }
+
+    private void putEntry(String entry) {
+        int index = entry.indexOf('=');
+        if (index > 0) data.put(entry.substring(0, index), entry.substring(index + 1));
     }
 
     public void putAll(EnvVars envVars) {
@@ -56,17 +69,15 @@ public class EnvVars implements Iterable<String> {
     @NonNull
     @Override
     public String toString() {
-        return String.join(" ", toStringArray());
-    }
-
-    public String toEscapedString() {
-        String result = "";
-        for (String key : data.keySet()) {
-            if (!result.isEmpty()) result += " ";
-            String value = data.get(key);
-            result += key+"="+value.replace(" ", "\\ ");
+        String[] entries = toStringArray();
+        // Keep ordinary lists in their legacy format. The structured form also fits on one
+        // physical line in a shortcut's .desktop file, even when the original value has newlines.
+        for (String entry : entries) {
+            if (entry.startsWith(STRUCTURED_PREFIX) || entry.chars().anyMatch(ch -> ch <= ' ' || Character.isWhitespace(ch))) {
+                return STRUCTURED_PREFIX + new JSONArray(Arrays.asList(entries)).toString();
+            }
         }
-        return result;
+        return String.join(" ", entries);
     }
 
     public String[] toStringArray() {

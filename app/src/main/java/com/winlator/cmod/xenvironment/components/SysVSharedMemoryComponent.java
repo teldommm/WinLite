@@ -6,37 +6,34 @@ import com.winlator.cmod.sysvshm.SysVSharedMemory;
 import com.winlator.cmod.xconnector.UnixSocketConfig;
 import com.winlator.cmod.xconnector.XConnectorEpoll;
 import com.winlator.cmod.xenvironment.EnvironmentComponent;
-import com.winlator.cmod.xserver.SHMSegmentManager;
-import com.winlator.cmod.xserver.XServer;
 
-public class SysVSharedMemoryComponent extends EnvironmentComponent {
-    private XConnectorEpoll connector;
+public final class SysVSharedMemoryComponent extends EnvironmentComponent {
     public final UnixSocketConfig socketConfig;
-    private SysVSharedMemory sysVSharedMemory;
-    private final XServer xServer;
+    private final SysVSharedMemory segments = new SysVSharedMemory();
+    private XConnectorEpoll connector;
 
-    public SysVSharedMemoryComponent(XServer xServer, UnixSocketConfig socketConfig) {
-        this.xServer = xServer;
+    public SysVSharedMemoryComponent(UnixSocketConfig socketConfig) {
         this.socketConfig = socketConfig;
     }
 
     @Override
-    public void start() {
+    public synchronized void start() {
         if (connector != null) return;
-        sysVSharedMemory = new SysVSharedMemory();
-        connector = new XConnectorEpoll(socketConfig, new SysVSHMConnectionHandler(sysVSharedMemory), new SysVSHMRequestHandler());
-        connector.start();
-
-        xServer.setSHMSegmentManager(new SHMSegmentManager(sysVSharedMemory));
+        XConnectorEpoll server = new XConnectorEpoll(socketConfig,
+                new SysVSHMConnectionHandler(segments), new SysVSHMRequestHandler());
+        try {
+            server.start();
+            connector = server;
+        } finally {
+            if (connector == null) server.destroy();
+        }
     }
 
     @Override
-    public void stop() {
-        if (connector != null) {
-            connector.stop();
-            connector = null;
-        }
-
-        sysVSharedMemory.deleteAll();
+    public synchronized void stop() {
+        if (connector == null) return;
+        connector.destroy();
+        connector = null;
+        segments.deleteAll();
     }
 }

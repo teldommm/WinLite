@@ -1,0 +1,115 @@
+package com.winlator.cmod.ui
+
+import com.winlator.cmod.ui.theme.ThemedDialogActionRow
+import com.winlator.cmod.ui.theme.ThemedDialogButton
+import com.winlator.cmod.ui.theme.ThemedDialogMessage
+import com.winlator.cmod.ui.theme.WinZProgressBar
+import com.winlator.cmod.R
+import androidx.compose.ui.res.stringResource
+import com.winlator.cmod.ui.theme.DialogScrimColor
+import com.winlator.cmod.ui.theme.tabularNumbers
+import com.winlator.cmod.ui.theme.ThemedDialogTitle
+import android.view.View
+import android.view.ViewGroup
+import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.winlator.cmod.ui.theme.ThemedDialogSurface
+import com.winlator.cmod.ui.theme.WinZOverlayTheme
+import com.winlator.cmod.ui.theme.controlAccentColor
+
+// Themed replacement for the file manager's copy/move progress dialog, which used to be a plain
+// android.app.AlertDialog wrapping a manually-built LinearLayout (ProgressBar + two TextViews).
+// Unlike ThemedAlertHost's dialogs (shown once, then dismiss themselves), this one is shown once
+// and pushed new percent/status values many times while a background thread runs — so, unlike
+// ThemedAlertHost, this returns the created View and exposes separate update()/dismiss() calls
+// that the Java side keeps and drives from its Handler.post progress callback.
+object ThemedProgressHost {
+    private data class ProgressState(val percent: Int, val statusText: String)
+
+    // Not cancelable by tapping outside (mirrors the old dialog's setCancelable(false)) — only
+    // the Cancel button, wired to onCancel, closes it early.
+    @JvmStatic
+    fun show(activity: AppCompatActivity, title: String, onCancel: Runnable): View {
+        val root = activity.findViewById<ViewGroup>(android.R.id.content)
+        val state = mutableStateOf(ProgressState(0, activity.getString(R.string.ui_calculating)))
+        lateinit var composeView: ComposeView
+        composeView = ComposeView(activity).apply {
+            tag = state
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                WinZOverlayTheme {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(DialogScrimColor),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ThemedDialogSurface(cardWidth = 300.dp) {
+                            val progress = state.value
+                            ThemedDialogTitle(title, showDivider = false)
+                            Text(
+                                "${progress.percent}%",
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.titleMedium.tabularNumbers(),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            WinZProgressBar(progress.percent / 100f, Modifier.fillMaxWidth().height(6.dp))
+                            Spacer(Modifier.height(10.dp))
+                            if (progress.statusText.isNotBlank()) {
+                                ThemedDialogMessage(progress.statusText)
+                                Spacer(Modifier.height(8.dp))
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            ThemedDialogActionRow(single = true) { button ->
+                                ThemedDialogButton(stringResource(R.string.cancel), button) {
+                                    (composeView.parent as? ViewGroup)?.removeView(composeView)
+                                    onCancel.run()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        root.addView(
+            composeView,
+            ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        return composeView
+    }
+
+    // Called from Java's background-thread progress callback (already hopped onto the main
+    // thread via Handler.post, same as the old updateProgress()).
+    @JvmStatic
+    @Suppress("UNCHECKED_CAST")
+    fun update(view: View?, percent: Int, statusText: String) {
+        (view?.tag as? MutableState<ProgressState>)?.value = ProgressState(percent, statusText)
+    }
+
+    @JvmStatic
+    fun dismiss(view: View?) {
+        if (view == null) return
+        (view.parent as? ViewGroup)?.removeView(view)
+    }
+}

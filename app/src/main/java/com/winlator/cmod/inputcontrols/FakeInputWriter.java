@@ -12,17 +12,22 @@ import java.nio.channels.FileChannel;
 public class FakeInputWriter {
     private static final String TAG = "FakeInputWriter";
     private static final int EVENT_SIZE = 24;
-    private static final int MAX_EVENTS_PER_UPDATE = 20; // Buttons + axes + sync
+    // Worst case per update: 10 buttons x 2 (MSC_SCAN + KEY) + 8 axes + SYN = 29 events; 20 used
+    // to overflow (BufferOverflowException on the UI thread) e.g. in reset() with many inputs held.
+    private static final int MAX_EVENTS_PER_UPDATE = 32;
     private static final int BUFFER_SIZE = EVENT_SIZE * MAX_EVENTS_PER_UPDATE;
 
+    // Event types
     public static final short EV_SYN = 0x00;
     public static final short EV_KEY = 0x01;
     public static final short EV_ABS = 0x03;
     public static final short EV_MSC = 0x04;
 
+    // Event codes
     public static final short MSC_SCAN = 0x04;
     public static final short SYN_REPORT = 0x00;
 
+    // Xbox 360 controller button codes
     public static final short BTN_A = 0x130;
     public static final short BTN_B = 0x131;
     public static final short BTN_X = 0x133;
@@ -34,6 +39,7 @@ public class FakeInputWriter {
     public static final short BTN_THUMBL = 0x13D;
     public static final short BTN_THUMBR = 0x13E;
 
+    // Absolute axis codes
     public static final short ABS_X = 0x00;
     public static final short ABS_Y = 0x01;
     public static final short ABS_RX = 0x03;
@@ -43,6 +49,7 @@ public class FakeInputWriter {
     public static final short ABS_GAS = 0x09;
     public static final short ABS_BRAKE = 0x0A;
 
+    // Button mapping
     private static final short[] BUTTON_MAP = {
             BTN_A, BTN_B, BTN_X, BTN_Y, BTN_TL, BTN_TR,
             BTN_SELECT, BTN_START, BTN_THUMBL, BTN_THUMBR
@@ -121,6 +128,7 @@ public class FakeInputWriter {
         buffer.clear();
         hasChanges = false;
 
+        // Release all buttons
         for (int i = 0; i < BUTTON_MAP.length; i++) {
             if (prevButtonStates[i]) {
                 prevButtonStates[i] = false;
@@ -129,6 +137,7 @@ public class FakeInputWriter {
             }
         }
 
+        // Zero all axes
         if (prevThumbLX != 0) {
             prevThumbLX = 0;
             writeEvent(EV_ABS, ABS_X, 0);
@@ -209,28 +218,28 @@ public class FakeInputWriter {
         writeEvent(EV_KEY, BUTTON_MAP[idx], pressed ? 1 : 0);
     }
 
-    private void writeAxis(short code, int value, int[] prevRef, int index) {
-        if (prevRef[index] == value)
-            return;
-        prevRef[index] = value;
-        writeEvent(EV_ABS, code, value);
+    public void writeGamepadState(GamepadState state) {
+        writeGamepadState(state, 1f);
     }
 
-    public void writeGamepadState(GamepadState state) {
+    public void writeGamepadState(GamepadState state, float rightStickSensitivity) {
         if (!isOpen && !open())
             return;
 
         buffer.clear();
         hasChanges = false;
 
+        // Buttons
         for (int i = 0; i < 10; i++) {
             writeButton(i, state.isPressed((byte) i));
         }
 
+        // Sticks
         int lx = (int) (state.thumbLX * 32767);
         int ly = (int) (state.thumbLY * 32767);
-        int rx = (int) (state.thumbRX * 32767);
-        int ry = (int) (state.thumbRY * 32767);
+        float rightStickScale = rightStickScale(state.thumbRX, state.thumbRY, rightStickSensitivity);
+        int rx = (int) ((state.thumbRX * rightStickScale) * 32767);
+        int ry = (int) ((state.thumbRY * rightStickScale) * 32767);
 
         if (lx != prevThumbLX) {
             prevThumbLX = lx;
@@ -249,6 +258,7 @@ public class FakeInputWriter {
             writeEvent(EV_ABS, ABS_RY, ry);
         }
 
+        // L2 and R2 (Triggers)
         int tl = (int) (state.triggerL * 255);
         int tr = (int) (state.triggerR * 255);
         if (tl != prevTriggerL) {
@@ -260,6 +270,7 @@ public class FakeInputWriter {
             writeEvent(EV_ABS, ABS_GAS, tr);
         }
 
+        // D-pad
         int hatX = state.dpad[3] ? -1 : (state.dpad[1] ? 1 : 0);
         int hatY = state.dpad[0] ? -1 : (state.dpad[2] ? 1 : 0);
         if (hatX != prevHatX) {
@@ -271,6 +282,7 @@ public class FakeInputWriter {
             writeEvent(EV_ABS, ABS_HAT0Y, hatY);
         }
 
+        // Detect Change else no need to write
         if (hasChanges) {
             writeEvent(EV_SYN, SYN_REPORT, 0);
             buffer.flip();
@@ -280,6 +292,19 @@ public class FakeInputWriter {
                 Log.e(TAG, "Write error: " + e.getMessage());
             }
         }
+    }
+
+    private static float rightStickScale(float x, float y, float sensitivity) {
+        if (sensitivity == 1f) return 1f;
+
+        float deadZone = ControlElement.STICK_DEAD_ZONE;
+        float magnitude = (float) Math.hypot(x, y);
+        if (magnitude <= deadZone || magnitude >= 1f) return 1f;
+
+        // Shape the response between the dead-zone edge and full throw, preserving direction.
+        float progress = (magnitude - deadZone) / (1f - deadZone);
+        float adjusted = progress * sensitivity / (1f + (sensitivity - 1f) * progress);
+        return (deadZone + adjusted * (1f - deadZone)) / magnitude;
     }
 
     public boolean isOpen() {

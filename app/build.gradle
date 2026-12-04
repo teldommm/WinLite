@@ -1,6 +1,7 @@
 import java.net.URL
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
-import java.nio.file.Paths
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
 buildscript {
@@ -12,60 +13,126 @@ buildscript {
     dependencies {
         // Adjust Gradle plugin versions if needed
         classpath 'com.android.tools.build:gradle:8.8.0'
-        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.0'
     }
 
 }
 
 plugins {
     id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+// >>> build-time downloads
+// The two archives the app ships with (ImageFS and the bundled Proton) are downloaded on the first
+// build. Everything below can be overridden with -P<name>=... on the command line, in
+// gradle.properties or in ~/.gradle/gradle.properties, e.g. to build from your own mirror:
+//   -PimagefsUrl=https://host/path/imagefs.tar.zst
+//   -PimagefsSha256=<hex>  -PimagefsSize=<bytes>           (empty sha256 = don't verify)
+//   -PprotonUrl=https://host/proton-9.0-arm64ec.tar.zst  -PprotonSha256=<hex>  -PprotonSize=<bytes>
+def sourceProp = { String name, String fallback ->
+    def value = project.findProperty(name)
+    return value != null ? value.toString().trim() : fallback
+}
+
+// Release signing. The key comes from the environment (CI secrets) or from gradle properties
+// (~/.gradle/gradle.properties), never from the repository. Without a key the release build
+// falls back to the debug key, so forks and local builds keep working.
+def signingValue = { String name ->
+    def value = System.getenv(name) ?: project.findProperty(name)
+    (value == null || value.toString().isEmpty()) ? null : value.toString()
+}
+def releaseKeystorePath = signingValue("WINLITE_KEYSTORE_FILE")
+def hasReleaseKey = releaseKeystorePath != null && file(releaseKeystorePath).isFile() &&
+        signingValue("WINLITE_KEYSTORE_PASSWORD") != null &&
+        signingValue("WINLITE_KEY_ALIAS") != null &&
+        signingValue("WINLITE_KEY_PASSWORD") != null
+
+def fileSHA256 = { File file ->
+    MessageDigest digest = MessageDigest.getInstance("SHA-256")
+    file.withInputStream { input ->
+        byte[] buffer = new byte[64 * 1024]
+        int read
+        while ((read = input.read(buffer)) != -1) digest.update(buffer, 0, read)
+    }
+    digest.digest().collect { String.format("%02x", ((int) it) & 0xff) }.join()
+}
+
+def downloadToFile = { String address, File target ->
+    new URL(address).withInputStream { input ->
+        target.withOutputStream { output -> output << input }
+    }
 }
 
 tasks.register("downloadImageFS") {
-        def assetDir = new File(project.rootDir, ["app","src","main","assets"].join(File.separator))
-    File imageFS = new File(assetDir, "imagefs.txz")
-    String imageFSSHA256Sum = "https://gitlab.com/winlator3/winlator-extra/-/raw/main/imagefs/imagefs.txz.sha256sum"
-    int parts = 4
+    File assetDir = rootProject.file("app/src/main/assets")
+    File imageFS = new File(assetDir, "imagefs.tar.zst")
+    String imageFsUrl = sourceProp("imagefsUrl", "https://github.com/teldommm/WinLite/releases/download/Assest/imagefs.tar.zst")
+    String expectedSha = sourceProp("imagefsSha256", "47cf3a47e63836e2dbd58543a1df1257831711532caad90bdc37457951cd3d73")
+    long expectedSize = sourceProp("imagefsSize", "140714037") as long
 
     doLast {
-        if (!imageFS.exists()) {
-            println("ImageFS was not present, downloading...\n")
-            FileOutputStream outputStream = new FileOutputStream(imageFS)
-            for (int i = 0; i < parts; i++) {
-                File partFile = new File(assetDir, String.format("imagefs.txz.%02d", i))
-                String partURL = String.format("https://gitlab.com/winlator3/winlator-extra/-/raw/main/imagefs/imagefs.txz.%02d", i)
-                new URL(partURL).withInputStream { p ->
-                    partFile.withOutputStream { it << p }
-                    outputStream << partFile.bytes
-                }
-                partFile.delete()
+        if (imageFS.isFile() && (expectedSize <= 0 || imageFS.length() == expectedSize) &&
+                (!expectedSha || fileSHA256(imageFS).equalsIgnoreCase(expectedSha))) {
+            return
+        }
+
+        logger.lifecycle("Downloading imagefs.tar.zst")
+        Files.createDirectories(assetDir.toPath())
+        def partial = Files.createTempFile(assetDir.toPath(), "imagefs-", ".download")
+        try {
+            downloadToFile(imageFsUrl, partial.toFile())
+            long actualSize = Files.size(partial)
+            if (expectedSize > 0 && actualSize != expectedSize) {
+                throw new GradleException("ImageFS size mismatch: expected ${expectedSize} bytes, got ${actualSize}")
             }
-            outputStream.close()
+            if (expectedSha && !fileSHA256(partial.toFile()).equalsIgnoreCase(expectedSha)) {
+                throw new GradleException("ImageFS SHA-256 mismatch")
+            }
+            try {
+                Files.move(partial, imageFS.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (AtomicMoveNotSupportedException ignored) {
+                Files.move(partial, imageFS.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            Files.deleteIfExists(partial)
         }
     }
 }
 
 tasks.register("downloadProton") {
     def assetDir = new File(project.rootDir, ["app","src","main","assets"].join(File.separator))
-    File protonARM64EC = new File(assetDir, "proton-9.0-arm64ec.txz")
-    File protonX8664 = new File(assetDir, "proton-9.0-x86_64.txz")
-    String protonARM64ECUrl = "https://gitlab.com/winlator3/winlator-extra/-/raw/main/proton/proton-9.0-arm64ec.txz"
-    String protonARM64ECSHA256Sum = "https://gitlab.com/winlator3/winlator-extra/-/raw/main/proton/proton-9.0-arm64ec.txz.sha256sum"
-    String protonX8664Url = "https://gitlab.com/winlator3/winlator-extra/-/raw/main/proton/proton-9.0-x86_64.txz"
-    String protonX8664SHA256Sum = "https://gitlab.com/winlator3/winlator-extra/-/raw/main/proton/proton-9.0-x86_64.txz.sha256sum"
-
+    File protonARM64EC = new File(assetDir, "proton-9.0-arm64ec.tar.zst")
+    File staleProtonARM64EC = new File(assetDir, "proton-10.0-5-arm64ec.tar.zst")
+    String protonURL = sourceProp("protonUrl", "https://github.com/teldommm/WinLite/releases/download/Assest/proton-9.0-arm64ec.tar.zst")
+    String protonSHA256 = sourceProp("protonSha256", "2483eed26069968f5221295b7975a65bb1320d30fced8d0cd4458eeb93dd7b8b")
+    long protonSize = sourceProp("protonSize", "65421756") as long
 
     doLast {
-        if (!protonARM64EC.exists()) {
-            println("Proton 9.0 ARM64EC was not present, downloading...\n")
-            new URL(protonARM64ECUrl).withInputStream { i -> protonARM64EC.withOutputStream { it << i } }
+        if (staleProtonARM64EC.exists()) staleProtonARM64EC.delete()
+
+        def isValid = { File file ->
+            file.isFile() && (protonSize <= 0 || file.length() == protonSize) &&
+                    (!protonSHA256 || fileSHA256(file).equalsIgnoreCase(protonSHA256))
         }
-        if (!protonX8664.exists()) {
-            println("Proton 9.0 x86_64 was not present, downloading...\n")
-            new URL(protonX8664Url).withInputStream { i -> protonX8664.withOutputStream { it << i } }
+        boolean valid = isValid(protonARM64EC)
+        if (!valid) {
+            if (protonARM64EC.exists()) protonARM64EC.delete()
+            println("Proton 9 ARM64EC was not present or failed validation, downloading...\n")
+            File tmp = new File(assetDir, protonARM64EC.name + ".download")
+            tmp.delete()
+            try {
+                downloadToFile(protonURL, tmp)
+                if (!isValid(tmp) || !tmp.renameTo(protonARM64EC)) {
+                    throw new GradleException("Downloaded Proton 9 ARM64EC archive failed size/SHA-256 validation")
+                }
+            } finally {
+                tmp.delete()
+            }
         }
     }
 }
+// <<< build-time downloads
 
 tasks.register("prepareKotlinBuildScriptModel"){}
 downloadProton.dependsOn(downloadImageFS)
@@ -74,16 +141,21 @@ preBuild.dependsOn(downloadProton)
 android {
     namespace 'com.winlator.cmod'
     // Keep compileSdk from your current config. If you want to match Termux-X11, you could set to 34.
-    compileSdk 34
-  buildToolsVersion "35.0.0"
+    compileSdk 35
+    buildToolsVersion "35.0.0"
+
+    lint {
+        disable 'ExpiredTargetSdkVersion'
+    }
+
     defaultConfig {
-        applicationId "com.winlator.cmod"
-        minSdkVersion 26
+        applicationId "com.winlite.bionic"
+        minSdkVersion 28
         // We’re preserving Winlator’s request to keep targetSdkVersion at 28
         targetSdkVersion 28
 
         versionCode 20
-        versionName "7.1.4x-cmod"
+        versionName "2.0"
 
         // External native build from Winlator
         externalNativeBuild {
@@ -98,7 +170,6 @@ android {
         }
     }
 
-
     // Java versions: Winlator uses Java 17, Termux-X11 used 1.9
     // Using 17 is typically fine (covers 1.9 features).
     compileOptions {
@@ -106,16 +177,35 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
+    kotlinOptions {
+        jvmTarget = '17'
+        freeCompilerArgs += ['-opt-in=androidx.compose.material3.ExperimentalMaterial3Api']
+    }
+
+    signingConfigs {
+        if (hasReleaseKey) {
+            release {
+                storeFile file(releaseKeystorePath)
+                storePassword signingValue("WINLITE_KEYSTORE_PASSWORD")
+                keyAlias signingValue("WINLITE_KEY_ALIAS")
+                keyPassword signingValue("WINLITE_KEY_PASSWORD")
+            }
+        }
+    }
+
     // Keep Winlator’s buildTypes
     buildTypes {
         debug {
             minifyEnabled false
         }
-        // If you have a release build type, add it here
+        release {
+            minifyEnabled false
+            signingConfig hasReleaseKey ? signingConfigs.release : signingConfigs.debug
+            crunchPngs false
+        }
     }
 
-
-    ndkVersion '29.0.14206865'  // from your original config
+    ndkVersion '29.0.14206865'
 
     externalNativeBuild {
         cmake {
@@ -128,10 +218,29 @@ android {
         jniLibs {
             useLegacyPackaging = true
         }
+        resources {
+            pickFirsts += ["assets/dexopt/baseline.prof", "assets/dexopt/baseline.profm"]
+        }
+    }
+
+    buildFeatures {
+        prefab = true
+        compose = true
     }
 }
 
 dependencies {
+    implementation platform('androidx.compose:compose-bom:2025.08.00')
+    implementation 'androidx.activity:activity-compose:1.10.1'
+    // LifecycleStartEffect etc. for screens hosted directly in MainShell. Already on the
+    // classpath via compose-ui (api dependency); declared because we use it directly.
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.9.0'
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.ui:ui-tooling-preview'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.material:material-icons-extended'
+    debugImplementation 'androidx.compose.ui:ui-tooling'
+
     // Winlator’s dependencies
     implementation 'androidx.appcompat:appcompat:1.4.0'
     implementation 'androidx.preference:preference:1.2.1'
@@ -139,14 +248,21 @@ dependencies {
     implementation 'com.github.luben:zstd-jni:1.5.2-3@aar'
     implementation 'org.tukaani:xz:1.7'
     implementation 'org.apache.commons:commons-compress:1.20'
-    implementation 'androidx.activity:activity-ktx:1.4.0'
-    implementation 'androidx.fragment:fragment-ktx:1.4.0'
+    // Aligned with activity-compose above (Gradle already resolved activity to 1.10.1;
+    // the old 1.4.0 pin was stale).
+    implementation 'androidx.activity:activity-ktx:1.10.1'
+    // The app no longer uses Fragments directly (MainActivity is a single Compose shell), but
+    // appcompat pulls fragment in transitively (1.3.6 from appcompat 1.4.0); pinned to 1.8.9 so
+    // it stays aligned with activity 1.10 / lifecycle 2.9 instead of the stale transitive one.
+    implementation 'androidx.fragment:fragment-ktx:1.8.9'
     implementation files('libs/MidiSynth/MidiSynth.jar')
     implementation 'androidx.recyclerview:recyclerview:1.2.0'
     implementation 'com.squareup.retrofit2:retrofit:2.9.0'
     implementation 'com.squareup.retrofit2:converter-gson:2.9.0'
     implementation 'com.squareup.okhttp3:okhttp:4.9.3'
     implementation 'com.google.code.gson:gson:2.8.8'
+    implementation 'com.google.zxing:core:3.5.3'
+    implementation 'com.jakewharton.timber:timber:5.0.1'
     implementation 'org.conscrypt:conscrypt-android:2.5.2'
     implementation 'org.bouncycastle:bcprov-jdk15on:1.68'
     implementation 'org.openjsse:openjsse:1.1.7'
@@ -155,8 +271,9 @@ dependencies {
     implementation 'com.kohlschutter.junixsocket:junixsocket-common:2.6.0'
     implementation 'com.kohlschutter.junixsocket:junixsocket-native-common:2.6.0'
     annotationProcessor 'com.github.bumptech.glide:compiler:4.11.0'
+
+    // JVM unit tests (./gradlew testDebugUnitTest). The android.jar used for unit tests has stub
+    // org.json classes that throw, so the real implementation is added for the tests.
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20231013'
 }
-
-
-
-

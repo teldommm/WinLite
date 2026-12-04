@@ -1,6 +1,3 @@
-/*
- * winhandler.c for Winlator copetrol and process management.
- */
 
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0600
@@ -28,11 +25,11 @@
 #define RC_SET_PROCESS_AFFINITY 6
 #define RC_MOUSE_EVENT 7
 #define RC_GET_GAMEPAD                                                         \
-  8 // Unimplemented, our gamepad implementation doesnt depend on winhandler
+  8
 #define RC_GET_GAMEPAD_STATE                                                   \
-  9 // Unimplemented, our gamepad implementation doesnt depend on winhandler
+  9
 #define RC_RELEASE_GAMEPAD                                                     \
-  10 // Unimplemented, our gamepad implementation doesnt depend on winhandler
+  10
 #define RC_KEYBOARD_EVENT 11
 #define RC_BRING_TO_FRONT 12
 #define RC_CURSOR_POS_FEEDBACK 13
@@ -212,15 +209,26 @@ void handleKillProcess(const char *payload, int len) {
   free(name);
 }
 
+/* SetProcessAffinityMask makes wineserver rewrite the mask of every thread of the process, even
+ * when the process mask stays the same. That undoes the game's own SetThreadAffinityMask pins
+ * and WinLite's thread placement, so it is only called when the mask really changes. */
+static void setAffinityIfChanged(HANDLE hProcess, DWORD_PTR mask) {
+  DWORD_PTR procAffinity, sysAffinity;
+  if (GetProcessAffinityMask(hProcess, &procAffinity, &sysAffinity) &&
+      procAffinity == (mask & sysAffinity))
+    return;
+  SetProcessAffinityMask(hProcess, mask);
+}
+
 void handleSetAffinity(const char *buffer, int len) {
 
   int pid = *(int *)(buffer + 5);
   int mask = *(int *)(buffer + 9);
 
   if (pid != 0) {
-    HANDLE hProcess = OpenProcess(PROCESS_SET_INFORMATION, FALSE, pid);
+    HANDLE hProcess = OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_INFORMATION, FALSE, pid);
     if (hProcess) {
-      SetProcessAffinityMask(hProcess, mask);
+      setAffinityIfChanged(hProcess, mask);
       CloseHandle(hProcess);
     }
   } else {
@@ -237,9 +245,10 @@ void handleSetAffinity(const char *buffer, int len) {
         do {
           if (_stricmp(pe32.szExeFile, name) == 0) {
             HANDLE hProcess =
-                OpenProcess(PROCESS_SET_INFORMATION, FALSE, pe32.th32ProcessID);
+                OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_INFORMATION,
+                            FALSE, pe32.th32ProcessID);
             if (hProcess) {
-              SetProcessAffinityMask(hProcess, mask);
+              setAffinityIfChanged(hProcess, mask);
               CloseHandle(hProcess);
             }
           }
@@ -263,7 +272,7 @@ BOOL CALLBACK EnumWindowsProc(HWND hWnd, LPARAM lParam) {
   if (currPid == data->pid && IsWindowVisible(hWnd) &&
       GetWindow(hWnd, GW_OWNER) == NULL) {
     data->hWnd = hWnd;
-    return FALSE; // Stop
+    return FALSE;
   }
   return TRUE;
 }

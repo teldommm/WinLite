@@ -69,14 +69,15 @@ public abstract class WineUtils {
         }
 
         final String[] direct3dLibs = {"d3d8", "d3d9", "d3d10", "d3d10_1", "d3d10core", "d3d11", "d3d12", "d3d12core", "ddraw", "dxgi", "wined3d"};
-        final String[] openglLibs = {"opengl32"};
+        final String[] xinputLibs = {"dinput", "dinput8", "xinput1_1", "xinput1_2", "xinput1_3", "xinput1_4", "xinput9_1_0", "xinputuap"};
         final String dllOverridesKey = "Software\\Wine\\DllOverrides";
+        final String[] openglLibs = {"opengl32"};
 
         try (WineRegistryEditor registryEditor = new WineRegistryEditor(userRegFile)) {
             for (String name : direct3dLibs) registryEditor.setStringValue(dllOverridesKey, name, "native,builtin");
-            if (wineInfo.isArm64EC() && !GPUInformation.getRenderer(null, null).contains("Mali"))
-                for (String name : openglLibs) registryEditor.setStringValue(dllOverridesKey, name, "native,builtin");
+            for (String name : xinputLibs) registryEditor.setStringValue(dllOverridesKey, name, "builtin,native");
             setWindowMetrics(registryEditor);
+            if (wineInfo.isArm64EC() && !GPUInformation.getRenderer(null,null).contains("Mali")) for(String name: openglLibs) registryEditor.setStringValue(dllOverridesKey, name, "native,builtin");
         }
     }
 
@@ -208,9 +209,7 @@ public abstract class WineUtils {
         }
     }
 
-
-    public static void changeServicesStatus(Container container, String startupSelection) {
-
+public static void changeServicesStatus(Container container, String startupSelection) {
     final String[] services = {
         "BITS:3", "Eventlog:2", "HTTP:3", "LanmanServer:3", "NDIS:2",
         "PlugPlay:4", "RpcSs:4", "scardsvr:3", "Schedule:3",
@@ -237,71 +236,66 @@ public abstract class WineUtils {
     try (WineRegistryEditor registryEditor = new WineRegistryEditor(systemRegFile)) {
         registryEditor.setCreateKeyIfNotExist(false);
 
-        String[] targetList;
+        // Normal     - every service back to its default start value.
+        // Essential  - the base list disabled (4), except the device services games need
+        //              (controllers via winebus/winehid, PlugPlay), which stay automatic (2).
+        // Aggressive - the same over the extended list, also keeping MountMgr (drives).
+        // Essential used to fall through to the Normal values, so the two modes were identical.
+        boolean aggressive = selection == Container.STARTUP_SELECTION_AGGRESSIVE;
+        boolean essential = selection == Container.STARTUP_SELECTION_ESSENTIAL;
 
-        if (selection == Container.STARTUP_SELECTION_AGGRESSIVE) {
-            targetList = aggressiveServices;
-        } else {
-            targetList = services;
+        // Default start value per service. Written for every service in both lists, so switching
+        // away from Aggressive also restores the ones only it disables (FontCache, MSIServer,
+        // W32Time, ...) - those used to stay disabled after going back to Normal/Essential.
+        java.util.LinkedHashMap<String, Integer> defaults = new java.util.LinkedHashMap<>();
+        java.util.HashSet<String> baseNames = new java.util.HashSet<>();
+        java.util.HashSet<String> extendedNames = new java.util.HashSet<>();
+        for (String service : aggressiveServices) {
+            String name = service.substring(0, service.indexOf(":"));
+            defaults.put(name, Character.getNumericValue(service.charAt(service.length() - 1)));
+            extendedNames.add(name);
+        }
+        for (String service : services) {
+            String name = service.substring(0, service.indexOf(":"));
+            defaults.put(name, Character.getNumericValue(service.charAt(service.length() - 1)));
+            baseNames.add(name);
         }
 
-        for (String service : targetList) {
-            String name = service.substring(0, service.indexOf(":"));
-            int value = Character.getNumericValue(service.charAt(service.length() - 1));
-
-            if (selection == Container.STARTUP_SELECTION_AGGRESSIVE) {
-                value = 4;
-
-                if (name.equalsIgnoreCase("winebus") ||
-                    name.equalsIgnoreCase("winehid") ||
-                    name.equalsIgnoreCase("MountMgr") ||
-                    name.equalsIgnoreCase("PlugPlay")) {
-                    value = 2;
-                }
+        for (java.util.Map.Entry<String, Integer> entry : defaults.entrySet()) {
+            String name = entry.getKey();
+            int value = entry.getValue();
+            boolean trimmedHere = (essential && baseNames.contains(name)) || (aggressive && (extendedNames.contains(name) || baseNames.contains(name)));
+            if (trimmedHere) {
+                boolean keep = name.equalsIgnoreCase("winebus") || name.equalsIgnoreCase("winehid") ||
+                    name.equalsIgnoreCase("PlugPlay") || (aggressive && name.equalsIgnoreCase("MountMgr"));
+                value = keep ? 2 : 4;
             }
             if (name.equalsIgnoreCase("NDIS")) {
                 name = "Ndis";
-                value = (selection == Container.STARTUP_SELECTION_AGGRESSIVE) ? 4 : 2;
+                value = (essential || aggressive) ? 4 : 2;
             }
 
             registryEditor.setDwordValue("System\\CurrentControlSet\\Services\\" + name, "Start", value);
             registryEditor.setDwordValue("System\\ControlSet001\\Services\\" + name, "Start", value);
             registryEditor.setDwordValue("System\\ControlSet002\\Services\\" + name, "Start", value);
         }
-
-        registryEditor.setDwordValue("System\\CurrentControlSet\\Services\\winebus", "Start", 2);
-        registryEditor.setDwordValue("System\\CurrentControlSet\\Services\\winehid", "Start", 2);
-        registryEditor.setDwordValue("System\\CurrentControlSet\\Services\\MountMgr", "Start", 2);
     }
-    }
+}
 
-    /**
-     * Configure Wine DirectInput joystick registry keys for all gamepads.
-     * By default, disables all joysticks in Wine's DirectInput.
-     * When DInput is enabled, sets joysticks to "override" mode to make them visible.
-     * 
-     * @param container The container to configure
-     * @param dinputEnabled Whether DInput is enabled for this container
-     * @param exclusiveXInput Whether Exclusive XInput is enabled (if false, keys are removed)
-     */
-    public static void setJoystickRegistryKeys(Container container, boolean dinputEnabled, boolean exclusiveXInput) {
+    // See GamepadMode for what each value does in Wine. Both names are written per slot: the
+    // fake devices are "Generic HID Gamepad N", and some Wine builds report them truncated.
+    public static void setJoystickRegistryKeys(Container container, int gamepadMode) {
         File userRegFile = new File(container.getRootDir(), ".wine/user.reg");
         final String joysticksKey = "Software\\Wine\\DirectInput\\Joysticks";
-        
-        final String value = dinputEnabled ? "override" : "disabled";
-        
+        final String value = com.winlator.cmod.winhandler.GamepadMode.registryValue(gamepadMode);
+
         try (WineRegistryEditor registryEditor = new WineRegistryEditor(userRegFile)) {
             for (int i = 0; i < 4; i++) {
-                if (exclusiveXInput) {
-                    registryEditor.setStringValue(joysticksKey, "Generic HID Gamepad " + i, value);
-                    registryEditor.setStringValue(joysticksKey, "ric HID Gamepad " + i, value);
-                }
-                else {
-                    registryEditor.removeValue(joysticksKey, "Generic HID Gamepad " + i);
-                    registryEditor.removeValue(joysticksKey, "ric HID Gamepad " + i);
+                for (String name : new String[]{"Generic HID Gamepad " + i, "ric HID Gamepad " + i}) {
+                    if (value != null) registryEditor.setStringValue(joysticksKey, name, value);
+                    else registryEditor.removeValue(joysticksKey, name);
                 }
             }
         }
     }
 }
-

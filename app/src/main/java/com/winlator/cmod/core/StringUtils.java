@@ -32,10 +32,6 @@ public class StringUtils {
         return text.toString().toLowerCase(Locale.ENGLISH).replaceAll(" *\\(([^\\)]+)\\)$", "").replaceAll("( \\+ )+| +", "-");
     }
 
-    public static String parseNumber(Object text) {
-        return text.toString().replaceAll("[^0-9\\.]+", "");
-    }
-
     public static String getString(Context context, String resName) {
         try {
             resName = resName.toLowerCase(Locale.ENGLISH);
@@ -82,8 +78,10 @@ public class StringUtils {
             return "";
         }
 
+        // Replace backslashes with double backslashes
         String escapedPath = path.replace("\\", "\\\\");
 
+        // Replace spaces with escaped spaces
         escapedPath = escapedPath.replace(" ", "\\ ");
 
         return escapedPath;
@@ -94,8 +92,10 @@ public class StringUtils {
             return "";
         }
 
+        // Replace backslashes with double backslashes
         String escapedPath = path.replace("\\", "\\\\\\\\");
 
+        // Replace spaces with escaped spaces
         escapedPath = escapedPath.replace(" ", "\\\\");
 
         return escapedPath;

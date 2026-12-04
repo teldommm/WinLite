@@ -1,25 +1,21 @@
 package com.winlator.cmod.box64;
 
+import com.winlator.cmod.ui.UiStrings;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
-import android.util.Log;
-import android.widget.ArrayAdapter;
-import android.widget.Spinner;
-import android.widget.SpinnerAdapter;
+import android.widget.Toast;
+import com.winlator.cmod.ui.toast.WinToast;
 
 import androidx.preference.PreferenceManager;
 
 import com.winlator.cmod.R;
-import com.winlator.cmod.SettingsFragment;
-import com.winlator.cmod.core.AppUtils;
+import com.winlator.cmod.core.AppDefaults;
 import com.winlator.cmod.core.EnvVars;
 import com.winlator.cmod.core.FileUtils;
 
 import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -99,6 +95,54 @@ public abstract class Box64PresetManager {
 
             }
         }
+        else if (id.equals(Box64Preset.DENUVO)) {
+            envVars.put(ucPrefix+"_DYNAREC_SAFEFLAGS", "2");
+            envVars.put(ucPrefix+"_DYNAREC_FASTNAN", "0");
+            envVars.put(ucPrefix+"_DYNAREC_FASTROUND", "0");
+            envVars.put(ucPrefix+"_DYNAREC_X87DOUBLE", "1");
+            envVars.put(ucPrefix+"_DYNAREC_BIGBLOCK", "0");
+            envVars.put(ucPrefix+"_DYNAREC_STRONGMEM", "3");
+            envVars.put(ucPrefix+"_DYNAREC_FORWARD", "512");
+            envVars.put(ucPrefix+"_DYNAREC_CALLRET", "0");
+            envVars.put(ucPrefix+"_DYNAREC_WAIT", "0");
+            if (ucPrefix.equals("BOX64")) {
+                envVars.put("BOX64_AVX", "0");
+                envVars.put("BOX64_UNITYPLAYER", "1");
+                envVars.put("BOX64_MMAP32", "0");
+            }
+        }
+        else if (id.equals(Box64Preset.UNITY)) {
+            envVars.put(ucPrefix+"_DYNAREC_SAFEFLAGS", "1");
+            envVars.put(ucPrefix+"_DYNAREC_FASTNAN", "1");
+            envVars.put(ucPrefix+"_DYNAREC_FASTROUND", "1");
+            envVars.put(ucPrefix+"_DYNAREC_X87DOUBLE", "0");
+            envVars.put(ucPrefix+"_DYNAREC_BIGBLOCK", "3");
+            envVars.put(ucPrefix+"_DYNAREC_STRONGMEM", "1");
+            envVars.put(ucPrefix+"_DYNAREC_FORWARD", "512");
+            envVars.put(ucPrefix+"_DYNAREC_CALLRET", "1");
+            envVars.put(ucPrefix+"_DYNAREC_WAIT", "0");
+            if (ucPrefix.equals("BOX64")) {
+                envVars.put("BOX64_AVX", "2");
+                envVars.put("BOX64_UNITYPLAYER", "0");
+                envVars.put("BOX64_MMAP32", "0");
+            }
+        }
+        else if (id.equals(Box64Preset.UNITY_MONO_BLEEDING_EDGE)) {
+            envVars.put(ucPrefix+"_DYNAREC_SAFEFLAGS", "1");
+            envVars.put(ucPrefix+"_DYNAREC_FASTNAN", "1");
+            envVars.put(ucPrefix+"_DYNAREC_FASTROUND", "1");
+            envVars.put(ucPrefix+"_DYNAREC_X87DOUBLE", "0");
+            envVars.put(ucPrefix+"_DYNAREC_BIGBLOCK", "0");
+            envVars.put(ucPrefix+"_DYNAREC_STRONGMEM", "1");
+            envVars.put(ucPrefix+"_DYNAREC_FORWARD", "512");
+            envVars.put(ucPrefix+"_DYNAREC_CALLRET", "1");
+            envVars.put(ucPrefix+"_DYNAREC_WAIT", "0");
+            if (ucPrefix.equals("BOX64")) {
+                envVars.put("BOX64_AVX", "0");
+                envVars.put("BOX64_UNITYPLAYER", "0");
+                envVars.put("BOX64_MMAP32", "0");
+            }
+        }
         else if (id.startsWith(Box64Preset.CUSTOM)) {
             for (String[] preset : customPresetsIterator(prefix, context)) {
                 if (preset[0].equals(id)) {
@@ -117,6 +161,9 @@ public abstract class Box64PresetManager {
         presets.add(new Box64Preset(Box64Preset.COMPATIBILITY, context.getString(R.string.compatibility)));
         presets.add(new Box64Preset(Box64Preset.INTERMEDIATE, context.getString(R.string.intermediate)));
         presets.add(new Box64Preset(Box64Preset.PERFORMANCE, context.getString(R.string.performance)));
+        presets.add(new Box64Preset(Box64Preset.UNITY, context.getString(R.string.unity)));
+        presets.add(new Box64Preset(Box64Preset.UNITY_MONO_BLEEDING_EDGE, context.getString(R.string.unity_mono_bleeding_edge)));
+        presets.add(new Box64Preset(Box64Preset.DENUVO, context.getString(R.string.denuvo)));
         for (String[] preset : customPresetsIterator(prefix, context)) presets.add(new Box64Preset(preset[0], preset[1]));
         return presets;
     }
@@ -233,7 +280,7 @@ public abstract class Box64PresetManager {
                     presetFile = new File(path, "Presets/" + prefix + "_" + preset[1] + ".wbp");
                 }
                 else {
-                    presetFile = new File(SettingsFragment.DEFAULT_WINLATOR_PATH, "Presets/" + prefix + "_" + preset[1] + ".wbp");
+                    presetFile = new File(AppDefaults.DEFAULT_WINLATOR_PATH, "Presets/" + prefix + "_" + preset[1] + ".wbp");
                 }
                 if (!presetFile.getParentFile().exists())
                     presetFile.getParentFile().mkdirs();
@@ -252,12 +299,12 @@ public abstract class Box64PresetManager {
             }
         }
         if (presetFile != null && presetFile.exists())
-            AppUtils.showToast(context, "Preset " + presetFile.getName() + " exported successfully at " + presetFile.getParentFile().getPath());
+            WinToast.show(context, UiStrings.get(R.string.ui_preset_exported, presetFile.getName(), presetFile.getParentFile().getPath()), Toast.LENGTH_LONG);
         else
-            AppUtils.showToast(context, "Failed to export preset");
+            WinToast.show(context, UiStrings.get(R.string.ui_failed_export_preset), Toast.LENGTH_SHORT);
     }
 
-    public static void importPreset(String prefix, Context context, InputStream stream) {
+    public static boolean importPreset(String prefix, Context context, InputStream stream) {
         String key = prefix + "_custom_presets";
         SharedPreferences preferences = PreferenceManager.getDefaultSharedPreferences(context);
         String customPresetStr = preferences.getString(key, "");
@@ -284,35 +331,14 @@ public abstract class Box64PresetManager {
                         break;
                 }
             }
+            if (preset[1] == null || preset[2] == null) return false;
             customPresetStr = customPresetStr + (!customPresetStr.equals("") ? "," : "") + Box64Preset.CUSTOM+"-"+getNextPresetId(context, prefix) + "|" + preset[1] + "|" + preset[2];
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
+            return false;
         }
 
         preferences.edit().putString(key, customPresetStr).apply();
+        return true;
     }
 
-    public static void loadSpinner(String prefix, Spinner spinner, String selectedId) {
-        Context context = spinner.getContext();
-        ArrayList<Box64Preset> presets = getPresets(prefix, context);
-
-        int selectedPosition = 0;
-        for (int i = 0; i < presets.size(); i++) {
-            if (presets.get(i).id.equals(selectedId)) {
-                selectedPosition = i;
-                break;
-            }
-        }
-
-        spinner.setAdapter(new ArrayAdapter<>(context, android.R.layout.simple_spinner_dropdown_item, presets));
-        spinner.setSelection(selectedPosition);
-    }
-
-    public static String getSpinnerSelectedId(Spinner spinner) {
-        SpinnerAdapter adapter = spinner.getAdapter();
-        int selectedPosition = spinner.getSelectedItemPosition();
-        if (adapter != null && adapter.getCount() > 0 && selectedPosition >= 0) {
-            return ((Box64Preset)adapter.getItem(selectedPosition)).id;
-        }
-        else return Box64Preset.COMPATIBILITY;
-    }
 }

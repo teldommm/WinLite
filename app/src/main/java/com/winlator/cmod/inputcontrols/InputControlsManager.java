@@ -10,7 +10,7 @@ import android.util.JsonReader;
 
 import androidx.preference.PreferenceManager;
 
-import com.winlator.cmod.SettingsFragment;
+import com.winlator.cmod.core.AppDefaults;
 import com.winlator.cmod.core.AppUtils;
 import com.winlator.cmod.core.FileUtils;
 
@@ -185,17 +185,21 @@ public class InputControlsManager {
         }
     }
 
-    public File exportProfile(ControlsProfile profile) {
-        File destination;
+    // The folder exported .icp profiles are written to: "profiles" inside the user's Winlator folder.
+    // The in-app import picker opens here first.
+    public static File getExportDir(Context context) {
         SharedPreferences sp = PreferenceManager.getDefaultSharedPreferences(context);
         String winlatorPath = sp.getString("winlator_path_uri", null);
+        String basePath = null;
         if (winlatorPath != null) {
-            Uri winlatorUri = Uri.parse(winlatorPath);
-            destination = new File(FileUtils.getFilePathFromUri(context, winlatorUri), "profiles/" + profile.getName() + ".icp");
+            basePath = FileUtils.getFilePathFromUri(context, Uri.parse(winlatorPath));
         }
-        else {
-            destination = new File(SettingsFragment.DEFAULT_WINLATOR_PATH, "profiles/" + profile.getName() + ".icp");
-        }
+        if (basePath == null) basePath = AppDefaults.DEFAULT_WINLATOR_PATH;
+        return new File(basePath, "profiles");
+    }
+
+    public File exportProfile(ControlsProfile profile) {
+        File destination = new File(getExportDir(context), profile.getName() + ".icp");
         FileUtils.copy(ControlsProfile.getProfileFile(context, profile.id), destination);
         MediaScannerConnection.scanFile(context, new String[]{destination.getAbsolutePath()}, null, null);
         return destination.isFile() ? destination : null;
@@ -215,7 +219,8 @@ public class InputControlsManager {
             int profileId = 0;
             String profileName = null;
             float cursorSpeed = Float.NaN;
-            int fieldsRead = 0;
+            int themeColor = 0;
+            int fillColor = 0;
 
             reader.beginObject();
             while (reader.hasNext()) {
@@ -223,18 +228,20 @@ public class InputControlsManager {
 
                 if (name.equals("id")) {
                     profileId = reader.nextInt();
-                    fieldsRead++;
                 }
                 else if (name.equals("name")) {
                     profileName = reader.nextString();
-                    fieldsRead++;
                 }
                 else if (name.equals("cursorSpeed")) {
                     cursorSpeed = (float) reader.nextDouble();
-                    fieldsRead++;
+                }
+                else if (name.equals("themeColor")) {
+                    themeColor = reader.nextInt();
+                }
+                else if (name.equals("fillColor")) {
+                    fillColor = reader.nextInt();
                 }
                 else {
-                    if (fieldsRead == 3) break;
                     reader.skipValue();
                 }
             }
@@ -242,6 +249,8 @@ public class InputControlsManager {
             ControlsProfile profile = new ControlsProfile(context, profileId);
             profile.setName(profileName);
             profile.setCursorSpeed(cursorSpeed);
+            profile.setThemeColor(themeColor);
+            profile.setFillColor(fillColor);
             return profile;
         }
         catch (IOException e) {

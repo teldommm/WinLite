@@ -1,76 +1,50 @@
-
-
 <p align="center">
-  <img src="logo.png" alt="Winlator Bionic" width="600">
+  <img src="logo.png" alt="WinLite" width="600">
 </p>
 
-# Winlator Bionic
+# WinLite
 
-Winlator is an Android application that lets you run Windows (x86\_64) applications with Wine. It supports standard `x86_64` containers using Box86/Box64, as well as `Arm64EC` containers which utilize FEXCore (for 64/32-bit) or an optional WowBox64 (for 32-bit).
+WinLite is ludashi fork, runs Windows games and apps on ARM64 Android devices using Wine and Proton. Choose between x86_64 containers powered by Box86/Box64 and Arm64EC containers with FEXCore or optional WowBox64.
 
-This is a fork of the **Winlator Bionic** project by [Pipetto-crypto](https://github.com/Pipetto-crypto/winlator).
+## Features
 
-and backup [Ludashi-backup](https://github.com/StevenMX-backup/Ludashi-Backup).
-## APK Build Explanations
+- **Vulkan graphics and frame generation.** The Rust X11 server feeds frames directly to the Vulkan renderer. Built-in WFG offers 2× and target-FPS modes. Choose from FSR, SGSR, SGSR HQ and Lanczos 2 for upscaling, and set an FPS limit from the in-game sidebar.
+- **In-game controls and monitoring.** Adjust rendering, display and input from the Compose sidebar, and check FPS, CPU and GPU load, memory usage and temperature in the HUD.
+- **Touch and gamepad support.** The Dynamic Stick appears under your finger, with adjustable zone size and follow speed. WinLite also supports gamepad modes, haptics and relative mouse input.
+- **Built-in Steam client.** Sign in with Steam Guard, sync your library, download games and access Steam Cloud, achievements and friends.
+- **Save profiles and backups.** Keep saves in Android storage and use them across containers. Choose a dedicated or shared profile per shortcut, and back up saves manually or automatically on exit.
+- **Configurable components.** Install Wine and Proton builds, GPU drivers, CPU translators, DXVK and VKD3D from the in-app catalog, with support for custom download mirrors.
 
-### what is Ludashi?
+## Installation
 
-The Ludashi Build is functionally identical to the standard Bionic app, but the package name has been renamed to mimic Ludashi, a popular benchmark app. Some Android phones — especially Xiaomi devices — may automatically enable performance mode when such apps are detected, potentially reducing throttling and boosting performance slightly.
+Requires an ARM64 device running Android 9 or later.
 
-### Dev-Vanilla Build
+1. Download the latest APK from [Releases](https://github.com/teldommm/WinLite/releases).
+2. Install and open WinLite, then wait for the initial setup to finish.
+3. Create a container, select Wine or Proton, and add your game or app.
 
-This is the standard, unmodified build. It uses the original package name, which allows it to be installed alongside other popular Winlator forks (like the coffincolors version) without any package conflicts.
+## Tips
 
-### RedMagic Build
+- If a game fails to launch with the Vulkan renderer, try switching the surface format to **BGRA**.
+- When using the system Vulkan driver on an Adreno GPU, select **RGBA** and enable **UBWC compression (Adreno)**.
+- When using FEXCore, set `FEX_DISKCACHE=1` in the container’s environment variables to enable FEX’s disk cache.
+- When using the system Vulkan driver, set `WRAPPER_PIPELINE_CACHE=1` in the container’s environment variables to enable the Vulkan pipeline cache.
+- **DXVK 2.4.1** is the recommended version when using the system Vulkan driver.
 
-This build mimics the package name of Genshin Impact. This is specifically designed for RedMagic devices, as the phone's software may detect this package name to enable hardware-specific gaming enhancements, such as built-in frame generation (framegen). Using this build may unlock these features and improve performance on supported RedMagic phones.
+## Building
+JDK 17, Android SDK (compileSdk 35), NDK, Rust with the `aarch64-linux-android` target, `glslang-tools`, `ninja`, `zstd`. Exact steps are in `.github/workflows/build.yml`.
 
-# Installation
+```bash
+chmod +x gradlew
+./gradlew assembleRelease
+```
 
-1.  Download and install the latest APK from this repository's [Releases section](https://github.com/StevenMXZ/Winlator-Ludashi/releases) (choose your preferred build: `dev-vanilla`, `ludashi`, or `redmagic`).
-2.  Launch the app and wait for the installation process to finish.
+## Credits
 
-# Useful Tips
+- **Project base:** [Winlator-Ludashi](https://github.com/StevenMXZ/Winlator-Ludashi) by StevenMXZ, built on [Winlator Bionic](https://github.com/Pipetto-crypto/winlator) and [Winlator](https://github.com/brunodev85/winlator). Thanks also to the [coffincolors fork](https://github.com/coffincolors/winlator).
+- **Steam integration:** Winlator-Ludashi, [WinNative](https://github.com/WinNative-Emu/WinNative) and Goldberg Steam Emulator.
+- **Rendering and audio:** WFG by [qwertypower](https://github.com/qwertypower), based on OpenCV's DIS and Farneback optical flow. See [WFG's license and attribution](app/src/main/cpp/wfg/LICENSE). SGSR by Qualcomm, [DirectAudio](https://github.com/The412Banner/directaudio) by The412Banner, and the Force SSBS approach by Sonicadvance1 and Wine MR 12262.
+- **Runtime and graphics components:** [Wine](https://www.winehq.org/) · [Box86/Box64](https://github.com/ptitSeb) · [FEX-Emu](https://github.com/FEX-Emu/FEX) · [Mesa](https://www.mesa3d.org) · [DXVK](https://github.com/doitsujin/dxvk) · [VKD3D](https://gitlab.winehq.org/wine/vkd3d) · [D8VK](https://github.com/AlpyneDreams/d8vk) · [CNC DDraw](https://github.com/FunkyFr3sh/cnc-ddraw).
 
-  - Here is a tutorial from ZeroKimchi channel on how to use Winlator Bionic:
-    https://youtu.be/EJDWZUGF9sk?si=e3Z-DdmMJSYKduWz
-  - If you are using an `x86_64` container and experiencing performance issues, try changing the Box86/Box64 preset to **Performance** in Container Settings -\> Advanced Tab.
-  - If you are using an `Arm64EC` container, try swapping between different FEXCore versions (2505,2507 etc) in the container settings for better compatibility or performance.
-  - For applications that use .NET Framework, try installing Wine Mono found in Start Menu -\> System Tools.
-  - If some older games don't open, try adding the environment variable MESA\_EXTENSION\_MAX\_YEAR=2003 in Container Settings -\> Environment Variables.
-  - Try running the games using the shortcut on the Winlator home screen, there you can define individual settings for each game.
-  - To speed up the installers, try changing the Box86/Box64 preset to Intermediate in Container Settings -\> Advanced Tab.
-
-# Additional Components & Updates
-
-You can find updated components (known as `wcps`) to improve compatibility and performance, as well as new drivers, at the links below:
-
-  - **Winlator Components (FEXCore, Box64/Box86, DXVK, etc.):**
-      - [StevenMXZ's Winlator-Contents Repository](https://github.com/StevenMXZ/Winlator-Contents)
-  - **Adreno GPU Drivers (Turnip):**
-      - [Kimchi's AdrenoToolsDrivers Releases](https://www.google.com/search?q=https://github.com/K11MCH1/AdrenoToolsDrivers/releases)
-
-# Credits and Third-party apps
-
-  - **Original Winlator** by [brunodev85](https://github.com/brunodev85/winlator)
-  - **Original Winlator Bionic** by [Pipetto-crypto](https://github.com/Pipetto-crypto/winlator)
-  - **Winlator (coffincolors fork)** by [coffincolors](https://github.com/coffincolors/winlator)
-  - Ubuntu RootFs (Bionic Beaver): [releases.ubuntu.com/bionic](https://www.google.com/search?q=https://releases.ubuntu.com/bionic)
-  - Wine: [winehq.org](https://www.winehq.org/)
-  - Box86/Box64 by [ptitseb](https://github.com/ptitSeb)
-  - FEX-Emu by [FEX-Emu](https://github.com/FEX-Emu/FEX)
-  - PRoot: [proot-me.github.io](https://proot-me.github.io)
-  - Mesa (Turnip/Zink/VirGL): [mesa3d.org](https://www.mesa3d.org)
-  - DXVK: [github.com/doitsujin/dxvk](https://github.com/doitsujin/dxvk)
-  - VKD3D: [gitlab.winehq.org/wine/vkd3d](https://gitlab.winehq.org/wine/vkd3d)
-  - D8VK: [github.com/AlpyneDreams/d8vk](https://github.com/AlpyneDreams/d8vk)
-  - CNC DDraw: [github.com/FunkyFr3sh/cnc-ddraw](https://github.com/FunkyFr3sh/cnc-ddraw)
-[ptitseb](https://github.com/ptitSeb) (Box86/Box64), [Danylo](https://blogs.igalia.com/dpiliaiev/tags/mesa/) (Turnip), [alexvorxx](https://github.com/alexvorxx) (Mods/Tips) and others.
-
-
-
-
-
-
-
-
+## License
+See [LICENSE](LICENSE). The WFG code in `app/src/main/cpp/wfg/` carries its own MIT license (`app/src/main/cpp/wfg/LICENSE`).

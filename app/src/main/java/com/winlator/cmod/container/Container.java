@@ -1,40 +1,73 @@
 package com.winlator.cmod.container;
 
 import android.os.Environment;
+import android.util.Log;
 
 import com.winlator.cmod.box64.Box64Preset;
-import com.winlator.cmod.contentdialog.DXVKConfigDialog;
-import com.winlator.cmod.contentdialog.WineD3DConfigDialog;
 import com.winlator.cmod.core.DefaultVersion;
-import com.winlator.cmod.core.EnvVars;
 import com.winlator.cmod.core.FileUtils;
 import com.winlator.cmod.core.KeyValueSet;
 import com.winlator.cmod.core.WineInfo;
 import com.winlator.cmod.core.WineThemeManager;
+import com.winlator.cmod.directaudio.DirectAudioDriver;
 import com.winlator.cmod.fexcore.FEXCorePreset;
 import com.winlator.cmod.winhandler.WinHandler;
+import com.winlator.cmod.xserver.SurfaceFormat;
 import com.winlator.cmod.xenvironment.ImageFs;
 
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.Iterator;
 
 public class Container {
-    public enum XrControllerMapping {
-        BUTTON_A, BUTTON_B, BUTTON_X, BUTTON_Y, BUTTON_GRIP, BUTTON_TRIGGER,
-        THUMBSTICK_UP, THUMBSTICK_DOWN, THUMBSTICK_LEFT, THUMBSTICK_RIGHT
-    }
-    public static final String DEFAULT_ENV_VARS = "WRAPPER_MAX_IMAGE_COUNT=0 RENDERER_SWAPCHAIN=0 VKD3D_SHADER_MODEL=6_6 ZINK_DESCRIPTORS=lazy ZINK_DEBUG=compact MESA_SHADER_CACHE_DISABLE=false MESA_SHADER_CACHE_MAX_SIZE=512MB mesa_glthread=true WINEESYNC=1 TU_DEBUG=noconform,sysmem DXVK_HUD=/0";
+    public static final String DEFAULT_ENV_VARS = "ZINK_DESCRIPTORS=lazy ZINK_DEBUG=compact MESA_SHADER_CACHE_DISABLE=false MESA_SHADER_CACHE_MAX_SIZE=512MB WRAPPER_PIPELINE_CACHE=0 WRAPPER_PIPELINE_CACHE_MAX_SIZE=512MB mesa_glthread=true WINEESYNC=1 TU_DEBUG=noconform VKD3D_SHADER_MODEL=6_6";
     public static final String DEFAULT_SCREEN_SIZE = "1280x720";
+
+    /**
+     * Screen size for a NEW container on this device, chosen to fill the panel's shape instead of always
+     * letterboxing to 16:9. Panels at 16:9 or wider keep {@link #DEFAULT_SCREEN_SIZE} (a wider guest desktop
+     * only costs pixels, most games are 16:9). 16:10 and 3:2 panels get 1280x800; 4:3 and squarer ones
+     * (Retroid Pocket Nova/Classic/Mini, foldable inner screens) get 1280x960. Existing containers are
+     * never touched.
+     */
+    public static String defaultScreenSizeFor(android.content.Context context) {
+        if (context == null) return DEFAULT_SCREEN_SIZE;
+        try {
+            android.hardware.display.DisplayManager dm = (android.hardware.display.DisplayManager)
+                    context.getSystemService(android.content.Context.DISPLAY_SERVICE);
+            android.view.Display display = dm != null
+                    ? dm.getDisplay(android.view.Display.DEFAULT_DISPLAY) : null;
+            if (display == null) return DEFAULT_SCREEN_SIZE;
+            android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
+            display.getRealMetrics(metrics);
+            return defaultScreenSizeForPanel(metrics.widthPixels, metrics.heightPixels);
+        } catch (Throwable t) {
+            return DEFAULT_SCREEN_SIZE;
+        }
+    }
+
+    /** The orientation does not matter: only the long/short side ratio of the panel is used. */
+    public static String defaultScreenSizeForPanel(int width, int height) {
+        if (width <= 0 || height <= 0) return DEFAULT_SCREEN_SIZE;
+        float ratio = (float) Math.max(width, height) / Math.min(width, height);
+        if (ratio < 1.467f) return "1280x960";  // 4:3 and squarer (halfway between 4:3 and 16:10)
+        if (ratio < 1.689f) return "1280x800";  // 16:10 and 3:2 (halfway between 16:10 and 16:9)
+        return DEFAULT_SCREEN_SIZE;             // 16:9 and wider
+    }
     public static final String DEFAULT_GRAPHICS_DRIVER = "wrapper";
-    public static final String DEFAULT_AUDIO_DRIVER = "alsa";
+    public static final String AUDIO_ALSA_OBOE = "alsa-oboe";
+    public static final String AUDIO_PULSE_OBOE = "pulseaudio-oboe";
+    public static final String DEFAULT_AUDIO_DRIVER = AUDIO_ALSA_OBOE;
     public static final String DEFAULT_EMULATOR = "FEXCore";
+    public static final String EXTRA_EMULATOR64 = "emulator64";
+    public static final String EMULATOR64_BOX64EC = "Box64EC";
     public static final String DEFAULT_DXWRAPPER = "dxvk+vkd3d";
-    public static final String DEFAULT_DXWRAPPERCONFIG = "version=" + DefaultVersion.DXVK + ",framerate=0,async=0,asyncCache=0" + ",vkd3dVersion=" + DefaultVersion.VKD3D + ",vkd3dLevel=12_1" + ",ddrawrapper=" + Container.DEFAULT_DDRAWRAPPER + ",csmt=3" + ",gpuName=NVIDIA GeForce GTX 480" + ",videoMemorySize=2048" + ",strict_shader_math=1" + ",OffscreenRenderingMode=fbo" + ",renderer=gl";
+    public static final String DEFAULT_DXWRAPPERCONFIG = "version=" + DefaultVersion.DXVK + ",framerate=0,maxFrameLatency=1,async=0,asyncCache=0" + ",vkd3dVersion=" + DefaultVersion.VKD3D + ",vkd3dLevel=12_1" + ",ddrawrapper=" + Container.DEFAULT_DDRAWRAPPER + ",csmt=3" + ",videoMemorySize=2048" + ",strict_shader_math=1" + ",OffscreenRenderingMode=fbo" + ",renderer=gl";
     public static final String DEFAULT_GRAPHICSDRIVERCONFIG =
-            "vulkanVersion=1.3" + ";version=" + ";blacklistedExtensions=" + ";maxDeviceMemory=0" + ";presentMode=mailbox" + ";syncFrame=0" + ";disablePresentWait=0" + ";resourceType=auto" + ";bcnEmulation=auto" + ";bcnEmulationType=compute" + ";bcnEmulationCache=0" + ";gpuName=Device";
+            "vulkanVersion=1.3" + ";version=" + ";blacklistedExtensions=" + ";maxDeviceMemory=0" + ";memoryBudgetMode=off" + ";presentMode=mailbox" + ";disablePresentWait=0" + ";resourceType=auto" + ";bcnEmulation=auto" + ";bcnEmulationType=compute" + ";bcnEmulationCache=0";
     public static final String DEFAULT_DDRAWRAPPER = "none";
     public static final String DEFAULT_WINCOMPONENTS = "direct3d=1,directsound=0,directmusic=0,directshow=0,directplay=0,xaudio=0,vcrun2010=1";
     public static final String FALLBACK_WINCOMPONENTS = "direct3d=1,directsound=1,directmusic=1,directshow=1,directplay=1,xaudio=1,vcrun2010=1";
@@ -56,31 +89,35 @@ public class Container {
     private String drives = DEFAULT_DRIVES;
     private String wineVersion = WineInfo.MAIN_WINE_VERSION.identifier();
     private boolean showFPS;
-    private boolean rendererNative = false;
     private String rendererPresentMode = "fifo";
-    private String rendererDriverId    = "";
+    private boolean rendererSwapRB;
+    private String rendererDriverId = "system";
     private int rendererFilterMode = 0;
-    private int rendererRefreshRateLimit = 60;
-    private boolean rendererSwapRB = false;
-    private boolean fullscreenStretched;
+    public static final int DISPLAY_MODE_ASPECT_FIT = 0;
+    public static final int DISPLAY_MODE_FULLSCREEN = 1;
+    public static final int DISPLAY_MODE_SOFT_STRETCH = 2;
+    public static final int DISPLAY_MODE_INTEGER_SCALING = 3;
+
+    private int displayMode = DISPLAY_MODE_ASPECT_FIT;
     private byte startupSelection = STARTUP_SELECTION_ESSENTIAL;
     private String cpuList;
     private String cpuListWoW64;
+    private boolean syncCpuTopology = false;
     private String desktopTheme = WineThemeManager.DEFAULT_DESKTOP_THEME;
     private String fexcoreVersion;
     private String fexcorePreset = FEXCorePreset.INTERMEDIATE;
+    // Force SSBS (arm64ec only, on by default): WINE_FORCE_SSBS=1 for layers carrying the ntdll fix plus
+    // libssbs.so preloaded for layers that predate it. Always serialized so an "off" survives a reload.
+    private boolean forceSsbs = true;
     private String box64Preset = Box64Preset.COMPATIBILITY;
     private File rootDir;
     private JSONObject extraData;
     private String midiSoundFont = "";
     private int inputType = WinHandler.DEFAULT_INPUT_TYPE;
     private String lc_all = "";
-    private int primaryController = 1;
-    private String controllerMapping = new String(new char[XrControllerMapping.values().length]);
     private String box64Version;
     private String emulator;
     private boolean exclusiveXInput = true;
-
     private ContainerManager containerManager;
 
 
@@ -132,22 +169,46 @@ public class Container {
         this.graphicsDriver = graphicsDriver;
     }
 
-    public String getGraphicsDriverConfig() { return this.graphicsDriverConfig; }
+    public String getGraphicsDriverConfig() {
+        return this.graphicsDriverConfig;
+    }
 
-    public void setGraphicsDriverConfig(String graphicsDriverConfig) { this.graphicsDriverConfig = graphicsDriverConfig; }
+    public void setGraphicsDriverConfig(String graphicsDriverConfig) {
+        this.graphicsDriverConfig = graphicsDriverConfig;
+    }
 
-    public boolean isRendererNative() { return rendererNative; }
-    public void setRendererNative(boolean v) { this.rendererNative = v; }
     public String getRendererPresentMode() { return rendererPresentMode; }
     public void setRendererPresentMode(String v) { this.rendererPresentMode = v != null ? v : "fifo"; }
+    public boolean getRendererSwapRB() { return rendererSwapRB; }
+    public void setRendererSwapRB(boolean value) { rendererSwapRB = value; }
     public String getRendererDriverId() { return rendererDriverId; }
     public void setRendererDriverId(String v) { this.rendererDriverId = v != null ? v : ""; }
     public int getRendererFilterMode() { return rendererFilterMode; }
     public void setRendererFilterMode(int v) { this.rendererFilterMode = v; }
-    public int getRendererRefreshRateLimit() { return rendererRefreshRateLimit; }
-    public void setRendererRefreshRateLimit(int v) { this.rendererRefreshRateLimit = v > 0 ? v : 0; }
-    public boolean getRendererSwapRB() { return rendererSwapRB; }
-    public void setRendererSwapRB(boolean v) { this.rendererSwapRB = v; }
+
+    /** Pixel order of the X server's buffers for this container (RGBA unless BGRA was chosen). */
+    public SurfaceFormat getSurfaceFormat() {
+        return SurfaceFormat.fromId(getExtra("surfaceFormat", null));
+    }
+    public void setSurfaceFormat(SurfaceFormat format) {
+        putExtra("surfaceFormat", (format != null ? format : SurfaceFormat.DEFAULT).id);
+    }
+
+    /** UBWC-compressed swapchain buffers (proprietary Adreno, RGBA only). Off by default. */
+    public boolean isSurfaceUbwc() {
+        return "1".equals(getExtra("surfaceUbwc", "0"));
+    }
+    public void setSurfaceUbwc(boolean enabled) {
+        putExtra("surfaceUbwc", enabled ? "1" : "0");
+    }
+
+    /** Android PerformanceHint session on the renderer thread (power-HAL boost per frame). */
+    public boolean isPerfHintEnabled() {
+        return "1".equals(getExtra("perfHint", "0"));
+    }
+    public void setPerfHintEnabled(boolean enabled) {
+        putExtra("perfHint", enabled ? "1" : "0");
+    }
 
     public String getDXWrapper() {
         return dxwrapper;
@@ -167,6 +228,13 @@ public class Container {
 
     public String getAudioDriver() {
         return audioDriver;
+    }
+
+    public static String resolveAudioDriver(String audioDriver) {
+        if (AUDIO_PULSE_OBOE.equals(audioDriver) || DirectAudioDriver.IDENTIFIER.equals(audioDriver)) {
+            return audioDriver;
+        }
+        return DEFAULT_AUDIO_DRIVER;
     }
 
     public void setAudioDriver(String audioDriver) {
@@ -197,29 +265,22 @@ public class Container {
         this.lc_all = lc_all;
     }
 
-    public int getPrimaryController() {
-        return primaryController;
-    }
+    public boolean isFullscreenStretched() { return displayMode == DISPLAY_MODE_FULLSCREEN; }
 
-    public void setPrimaryController(int primaryController) {
-        this.primaryController = primaryController;
-    }
+    public int getDisplayMode() { return displayMode; }
 
-    public byte getControllerMapping(XrControllerMapping input) {
-        return (byte) controllerMapping.charAt(input.ordinal());
+    public void setDisplayMode(int value) {
+        displayMode = value >= DISPLAY_MODE_ASPECT_FIT && value <= DISPLAY_MODE_INTEGER_SCALING
+                ? value : DISPLAY_MODE_ASPECT_FIT;
     }
-
-    public void setControllerMapping(String controllerMapping) {
-        this.controllerMapping = controllerMapping;
-    }
-
-    public boolean isFullscreenStretched() { return fullscreenStretched; }
 
     public boolean isShowFPS() {
         return showFPS;
     }
 
-    public void setFullscreenStretched(boolean fullscreenStretched) { this.fullscreenStretched = fullscreenStretched; }
+    public void setFullscreenStretched(boolean fullscreenStretched) {
+        setDisplayMode(fullscreenStretched ? DISPLAY_MODE_FULLSCREEN : DISPLAY_MODE_ASPECT_FIT);
+    }
 
     public void setShowFPS(boolean showFPS) {
         this.showFPS = showFPS;
@@ -257,6 +318,14 @@ public class Container {
         this.cpuListWoW64 = cpuListWoW64 != null && !cpuListWoW64.isEmpty() ? cpuListWoW64 : null;
     }
 
+    public boolean isSyncCpuTopology() {
+        return syncCpuTopology;
+    }
+
+    public void setSyncCpuTopology(boolean syncCpuTopology) {
+        this.syncCpuTopology = syncCpuTopology;
+    }
+
     public void setFEXCoreVersion(String version) {
         this.fexcoreVersion = version;
     }
@@ -271,6 +340,14 @@ public class Container {
 
     public String getFEXCorePreset() {
         return fexcorePreset;
+    }
+
+    public void setForceSsbs(boolean forceSsbs) {
+        this.forceSsbs = forceSsbs;
+    }
+
+    public boolean isForceSsbs() {
+        return this.forceSsbs;
     }
 
     public String getBox64Preset() {
@@ -293,8 +370,63 @@ public class Container {
         return this.emulator;
     }
 
+    public static String normalizeEmulator64(String value) {
+        return value != null && EMULATOR64_BOX64EC.equalsIgnoreCase(value.trim())
+                ? EMULATOR64_BOX64EC : DEFAULT_EMULATOR;
+    }
+
+    public String getEmulator64() {
+        return normalizeEmulator64(getExtra(EXTRA_EMULATOR64));
+    }
+
     public File getRootDir() {
         return rootDir;
+    }
+
+    public File getCacheDir() {
+        return getManagedCacheDir(".cache");
+    }
+
+    public File getWrapperPipelineCacheRoot() {
+        return getManagedCacheDir(".wrapper-pipeline-cache");
+    }
+
+    public File getDesktopPipelineCacheDir() {
+        return getWrapperPipelineCacheDir("desktop");
+    }
+
+    File getWrapperPipelineCacheDir(String key) {
+        File cacheRoot = getWrapperPipelineCacheRoot();
+        return cacheRoot != null ? getCacheChild(cacheRoot, key) : null;
+    }
+
+    private File getManagedCacheDir(String name) {
+        if (rootDir == null || FileUtils.isSymlink(rootDir)) return null;
+        try {
+            return getCacheChild(rootDir.getCanonicalFile(), name);
+        } catch (IOException e) {
+            Log.w("Container", "Could not resolve cache directory for container " + id, e);
+            return null;
+        }
+    }
+
+    private static File getCacheChild(File parent, String name) {
+        File dir = new File(parent, name);
+        if (FileUtils.isSymlink(dir) || (dir.exists() && !dir.isDirectory())) return null;
+        return dir;
+    }
+
+    /** Call off the main thread while holding the container's edit lease. */
+    public boolean clearCaches() {
+        File cache = getCacheDir();
+        File pipeline = getWrapperPipelineCacheRoot();
+        boolean cacheCleared = cache != null && (!cache.exists() || FileUtils.clear(cache));
+        boolean pipelineCleared = pipeline != null && (!pipeline.exists() || FileUtils.clear(pipeline));
+        if (cacheCleared) {
+            putExtra("desktopTheme", null);
+            saveData();
+        }
+        return cacheCleared && pipelineCleared;
     }
 
     public void setRootDir(File rootDir) {
@@ -337,6 +469,7 @@ public class Container {
         this.wineVersion = wineVersion;
     }
 
+
     public File getConfigFile() {
         return new File(rootDir, ".container");
     }
@@ -377,6 +510,7 @@ public class Container {
         this.inputType = inputType;
     }
 
+
     public boolean isExclusiveXInput() {
         return exclusiveXInput;
     }
@@ -384,6 +518,7 @@ public class Container {
     public void setExclusiveXInput(boolean exclusiveXInput) {
         this.exclusiveXInput = exclusiveXInput;
     }
+
 
     public Iterable<String[]> drivesIterator() {
         return drivesIterator(drives);
@@ -418,34 +553,33 @@ public class Container {
             data.put("envVars", envVars);
             data.put("cpuList", cpuList);
             data.put("cpuListWoW64", cpuListWoW64);
+            if (syncCpuTopology) data.put("syncCpuTopology", true);
             data.put("graphicsDriver", graphicsDriver);
-            data.put("graphicsDriverConfig", graphicsDriverConfig);
-            data.put("rendererNative", rendererNative);
+            data.put("graphicsDriverConfig", getGraphicsDriverConfig());
             data.put("rendererPresentMode", rendererPresentMode);
+            if (rendererSwapRB) data.put("rendererSwapRB", true);
             if (!rendererDriverId.isEmpty()) data.put("rendererDriverId", rendererDriverId);
             if (rendererFilterMode != 0) data.put("rendererFilterMode", rendererFilterMode);
-            if (rendererRefreshRateLimit != 60) data.put("rendererRefreshRateLimit", rendererRefreshRateLimit);
-            if (rendererSwapRB) data.put("rendererSwapRB", true);
             data.put("emulator", emulator);
             data.put("dxwrapper", dxwrapper);
-            if (!dxwrapperConfig.isEmpty()) data.put("dxwrapperConfig", dxwrapperConfig);
+            data.put("dxwrapperConfig", getDXWrapperConfig());
             data.put("audioDriver", audioDriver);
             data.put("wincomponents", wincomponents);
             data.put("drives", drives);
             data.put("showFPS", showFPS);
-            data.put("fullscreenStretched", fullscreenStretched);
+            data.put("fullscreenStretched", isFullscreenStretched());
+            data.put("displayMode", displayMode);
             data.put("inputType", inputType);
             data.put("startupSelection", startupSelection);
             data.put("box64Version", box64Version);
             data.put("fexcorePreset", fexcorePreset);
+            data.put("forceSsbs", forceSsbs);
             data.put("fexcoreVersion", fexcoreVersion);
             data.put("box64Preset", box64Preset);
             data.put("desktopTheme", desktopTheme);
             data.put("extraData", extraData);
             data.put("midiSoundFont", midiSoundFont);
             data.put("lc_all", lc_all);
-            data.put("primaryController", primaryController);
-            data.put("controllerMapping", controllerMapping);
             data.put("exclusiveXInput", exclusiveXInput);
             if (!WineInfo.isMainWineVersion(wineVersion)) data.put("wineVersion", wineVersion);
             FileUtils.writeString(getConfigFile(), data.toString());
@@ -458,6 +592,9 @@ public class Container {
         wineVersion = WineInfo.MAIN_WINE_VERSION.identifier();
         dxwrapperConfig = "";
         checkObsoleteOrMissingProperties(data);
+        int legacyDisplayMode = data.optBoolean("fullscreenStretched", false)
+                ? DISPLAY_MODE_FULLSCREEN : DISPLAY_MODE_ASPECT_FIT;
+        setDisplayMode(data.optInt("displayMode", legacyDisplayMode));
 
         for (Iterator<String> it = data.keys(); it.hasNext(); ) {
             String key = it.next();
@@ -477,28 +614,26 @@ public class Container {
                 case "cpuListWoW64" :
                     setCPUListWoW64(data.getString(key));
                     break;
+                case "syncCpuTopology" :
+                    setSyncCpuTopology(data.getBoolean(key));
+                    break;
                 case "graphicsDriver" :
                     setGraphicsDriver(data.getString(key));
                     break;
                 case "graphicsDriverConfig" :
                     setGraphicsDriverConfig(data.getString(key));
                     break;
-                case "rendererNative" :
-                    rendererNative = data.getBoolean(key);
-                    break;
                 case "rendererPresentMode" :
                     rendererPresentMode = data.getString(key);
                     break;
-                case "rendererDriverId":
-                    rendererDriverId = data.getString(key); break;
-                case "rendererFilterMode" :
-                    rendererFilterMode = data.getInt(key);
-                    break;
-                case "rendererRefreshRateLimit":
-                    rendererRefreshRateLimit = data.getInt(key);
-                    break;
                 case "rendererSwapRB":
                     rendererSwapRB = data.getBoolean(key);
+                    break;
+                case "rendererDriverId":
+                    rendererDriverId = data.getString(key);
+                    break;
+                case "rendererFilterMode" :
+                    rendererFilterMode = data.getInt(key);
                     break;
                 case "emulator":
                     setEmulator(data.getString(key));
@@ -518,9 +653,6 @@ public class Container {
                 case "showFPS" :
                     setShowFPS(data.getBoolean(key));
                     break;
-                case "fullscreenStretched" :
-                    setFullscreenStretched(data.getBoolean(key));
-                    break;
                 case "inputType" :
                     setInputType(data.getInt(key));
                     break;
@@ -528,9 +660,7 @@ public class Container {
                     setStartupSelection((byte)data.getInt(key));
                     break;
                 case "extraData" : {
-                    JSONObject extraData = data.getJSONObject(key);
-                    checkObsoleteOrMissingProperties(extraData);
-                    setExtraData(extraData);
+                    setExtraData(data.getJSONObject(key));
                     break;
                 }
                 case "wineVersion" :
@@ -544,6 +674,9 @@ public class Container {
                     break;
                 case "fexcorePreset":
                     setFEXCorePreset(data.getString(key));
+                    break;
+                case "forceSsbs":
+                    setForceSsbs(data.getBoolean(key));
                     break;
                 case "box64Preset" :
                     setBox64Preset(data.getString(key));
@@ -560,12 +693,6 @@ public class Container {
                 case "lc_all" :
                     setLC_ALL(data.getString(key));
                     break;
-                case "primaryController" :
-                    setPrimaryController(data.getInt(key));
-                    break;
-                case "controllerMapping" :
-                    controllerMapping = data.getString(key);
-                    break;
                 case "exclusiveXInput" :
                     setExclusiveXInput(data.getBoolean(key));
                     break;
@@ -579,7 +706,6 @@ public class Container {
                 data.put("wincomponents", data.getString("dxcomponents"));
                 data.remove("dxcomponents");
             }
-
             if (data.has("dxwrapper")) {
                 String dxwrapper = data.getString("dxwrapper");
                 if (dxwrapper.equals("original-wined3d")) {
@@ -589,45 +715,25 @@ public class Container {
                     data.put("dxwrapper", dxwrapper);
                 }
             }
-
             if (data.has("graphicsDriver")) {
                 String graphicsDriver = data.getString("graphicsDriver");
-                if (graphicsDriver.equals("turnip-zink") || graphicsDriver.equals("turnip")) {
-                    data.put("graphicsDriver", "wrapper");
-                }
-                else if (graphicsDriver.equals("llvmpipe")) {
-                    data.put("graphicsDriver", "wrapper");
+                if (graphicsDriver.equals("wrapper") || graphicsDriver.equals("turnip-zink") || graphicsDriver.equals("turnip") || graphicsDriver.equals("llvmpipe")) {
+                    data.put("graphicsDriver", DEFAULT_GRAPHICS_DRIVER);
                 }
             }
-
-            if (data.has("envVars") && data.has("extraData")) {
-                JSONObject extraData = data.getJSONObject("extraData");
-                int appVersion = Integer.parseInt(extraData.optString("appVersion", "0"));
-                if (appVersion < 16) {
-                    EnvVars defaultEnvVars = new EnvVars(DEFAULT_ENV_VARS);
-                    EnvVars envVars = new EnvVars(data.getString("envVars"));
-                    for (String name : defaultEnvVars) if (!envVars.has(name)) envVars.put(name, defaultEnvVars.get(name));
-                    data.put("envVars", envVars.toString());
-                }
-            }
-
             KeyValueSet wincomponents1 = new KeyValueSet(DEFAULT_WINCOMPONENTS);
             KeyValueSet wincomponents2 = new KeyValueSet(data.getString("wincomponents"));
             String result = "";
-
             for (String[] wincomponent1 : wincomponents1) {
                 String value = wincomponent1[1];
-
                 for (String[] wincomponent2 : wincomponents2) {
                     if (wincomponent1[0].equals(wincomponent2[0])) {
                         value = wincomponent2[1];
                         break;
                     }
                 }
-
                 result += (!result.isEmpty() ? "," : "")+wincomponent1[0]+"="+value;
             }
-
             data.put("wincomponents", result);
         }
         catch (JSONException e) {}
@@ -645,17 +751,6 @@ public class Container {
         int numProcessors = Runtime.getRuntime().availableProcessors();
         for (int i = numProcessors / 2; i < numProcessors; i++) cpuList += (!cpuList.isEmpty() ? "," : "")+i;
         return cpuList;
-    }
-
-    public boolean hasEnvVar(String keyValue) {
-        if (envVars == null || envVars.isEmpty()) return false;
-        String[] vars = envVars.split(",");
-        for (String var : vars) {
-            if (var.trim().equalsIgnoreCase(keyValue.trim())) {
-                return true; // Found the variable
-            }
-        }
-        return false;
     }
 
 }

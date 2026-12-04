@@ -3,6 +3,8 @@ package com.winlator.cmod.core;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
@@ -10,10 +12,6 @@ import android.content.res.Resources;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Looper;
-import android.text.Html;
-import android.util.TypedValue;
-import android.view.Gravity;
-import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -21,28 +19,46 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
-import android.widget.LinearLayout;
-import android.widget.PopupWindow;
-import android.widget.Spinner;
-import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.preference.PreferenceManager;
 
-import com.google.android.material.tabs.TabLayout;
 import com.winlator.cmod.R;
-import com.winlator.cmod.XrActivity;
 
-import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Timer;
 import java.util.TimerTask;
 
 public abstract class AppUtils {
-    private static WeakReference<Toast> globalToastReference = null;
 
     public static void keepScreenOn(Activity activity) {
         activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    // Reads the same "orientation_mode"/"orientation_locked" prefs MainActivity's own
+    // vertical/horizontal toggle writes, and applies them the same way it does. MainActivity
+    // used to be the only place that ever called setRequestedOrientation for this — every
+    // other screen just fell back on its manifest screenOrientation="sensor" declaration,
+    // which (depending on the device's own rotation-lock setting) could mean an activity
+    // opened from a landscape-forced MainActivity would revert to portrait. Called from
+    // any activity that should honor the app's orientation preference, not just MainActivity.
+    public static void applyOrientationMode(Activity activity) {
+        SharedPreferences preferences = PreferenceManager.getDefaultSharedPreferences(activity);
+        String orientationMode = preferences.getString("orientation_mode", "auto");
+        boolean orientationLocked = preferences.getBoolean("orientation_locked", false);
+        switch (orientationMode) {
+            case "vertical":
+                activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+                break;
+            case "horizontal":
+                activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+                break;
+            default:
+                activity.setRequestedOrientation(orientationLocked
+                        ? ActivityInfo.SCREEN_ORIENTATION_LOCKED
+                        : ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR);
+                break;
+        }
     }
 
     public static String getArchName() {
@@ -57,18 +73,21 @@ public abstract class AppUtils {
         return "armhf";
     }
 
-    public static void restartActivity(AppCompatActivity activity) {
-        Intent intent = activity.getIntent();
-        activity.finish();
-        activity.startActivity(intent);
-        activity.overridePendingTransition(0, 0);
-    }
-
     public static void restartApplication(Context context) {
         restartApplication(context, 0);
     }
 
+    /** Restart the process straight into [target] (e.g. relaunching the same game) instead of the main screen. */
+    public static void restartApplication(Context context, Intent target) {
+        com.winlator.cmod.steam.SteamService.shutdown(context);
+        target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        context.startActivity(target);
+        Runtime.getRuntime().exit(0);
+    }
+
     public static void restartApplication(Context context, int selectedMenuItemId) {
+        // A restart exits the process without service teardown callbacks: close the Steam session first.
+        com.winlator.cmod.steam.SteamService.shutdown(context);
         Intent intent = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
         Intent mainIntent = Intent.makeRestartActivityTask(intent.getComponent());
         if (selectedMenuItemId > 0) mainIntent.putExtra("selected_menu_item_id", selectedMenuItemId);
@@ -111,109 +130,12 @@ public abstract class AppUtils {
         }
     }
 
-    public static boolean isUiThread() {
-        return Looper.getMainLooper().getThread() == Thread.currentThread();
-    }
-
     public static int getScreenWidth() {
         return Resources.getSystem().getDisplayMetrics().widthPixels;
     }
 
     public static int getScreenHeight() {
         return Resources.getSystem().getDisplayMetrics().heightPixels;
-    }
-
-    public static int getPreferredDialogWidth(Context context) {
-        int orientation = context.getResources().getConfiguration().orientation;
-        float scale = orientation == Configuration.ORIENTATION_PORTRAIT ? 0.8f : 0.5f;
-        return (int)UnitUtils.dpToPx(UnitUtils.pxToDp(AppUtils.getScreenWidth()) * scale);
-    }
-
-    public static Toast showToast(Context context, int textResId) {
-        return showToast(context, context.getString(textResId));
-    }
-
-    public static Toast showToast(final Context context, final String text) {
-        if (!isUiThread()) {
-            if (context instanceof Activity) {
-                ((Activity)context).runOnUiThread(() -> showToast(context, text));
-            }
-            return null;
-        }
-
-        if (globalToastReference != null) {
-            Toast toast = globalToastReference.get();
-            if (toast != null) toast.cancel();
-            globalToastReference = null;
-        }
-
-        View view = LayoutInflater.from(context).inflate(R.layout.custom_toast, null);
-        ((TextView)view.findViewById(R.id.TextView)).setText(text);
-
-        Toast toast = new Toast(context);
-        toast.setGravity(Gravity.CENTER | Gravity.BOTTOM, 0, 50);
-        toast.setDuration(text.length() >= 40 ? Toast.LENGTH_LONG : Toast.LENGTH_SHORT);
-        toast.setView(view);
-        toast.show();
-        globalToastReference = new WeakReference<>(toast);
-        return toast;
-    }
-
-    public static PopupWindow showPopupWindow(View anchor, View contentView) {
-        return showPopupWindow(anchor, contentView, 0, 0);
-    }
-
-    public static PopupWindow showPopupWindow(View anchor, View contentView, int width, int height) {
-        Context context = anchor.getContext();
-        PopupWindow popupWindow = new PopupWindow(context);
-        popupWindow.setElevation(5.0f);
-
-        if (width == 0 && height == 0) {
-            int widthMeasureSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
-            int heightMeasureSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
-            contentView.measure(widthMeasureSpec, heightMeasureSpec);
-            popupWindow.setWidth(contentView.getMeasuredWidth());
-            popupWindow.setHeight(contentView.getMeasuredHeight());
-        }
-        else {
-            if (width > 0) {
-                popupWindow.setWidth((int)UnitUtils.dpToPx(width));
-            }
-            else popupWindow.setWidth(LinearLayout.LayoutParams.WRAP_CONTENT);
-
-            if (height > 0) {
-                popupWindow.setHeight((int)UnitUtils.dpToPx(height));
-            }
-            else popupWindow.setHeight(LinearLayout.LayoutParams.WRAP_CONTENT);
-        }
-
-        popupWindow.setContentView(contentView);
-        popupWindow.setFocusable(false);
-        popupWindow.setOutsideTouchable(true);
-
-        popupWindow.update();
-        popupWindow.showAsDropDown(anchor);
-
-        popupWindow.setFocusable(true);
-        popupWindow.update();
-        return popupWindow;
-    }
-
-    public static void showHelpBox(Context context, View anchor, int textResId) {
-        showHelpBox(context, anchor, context.getString(textResId));
-    }
-
-    public static void showHelpBox(Context context, View anchor, String text) {
-        int padding = (int)UnitUtils.dpToPx(8);
-        TextView textView = new TextView(context);
-        textView.setLayoutParams(new ViewGroup.LayoutParams((int)UnitUtils.dpToPx(284), ViewGroup.LayoutParams.WRAP_CONTENT));
-        textView.setPadding(padding, padding, padding, padding);
-        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
-        textView.setText(Html.fromHtml(text, Html.FROM_HTML_MODE_LEGACY));
-        int widthMeasureSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
-        int heightMeasureSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
-        textView.measure(widthMeasureSpec, heightMeasureSpec);
-        showPopupWindow(anchor, textView, 300, textView.getMeasuredHeight());
     }
 
     public static int getVersionCode(Context context) {
@@ -249,72 +171,6 @@ public abstract class AppUtils {
         });
     }
 
-    public static boolean setSpinnerSelectionFromValue(Spinner spinner, String value) {
-        spinner.setSelection(0, false);
-        for (int i = 0; i < spinner.getCount(); i++) {
-            if (spinner.getItemAtPosition(i).toString().equalsIgnoreCase(value)) {
-                spinner.setSelection(i, false);
-                return true;
-            }
-        }
-        return false;
-    }
-
-    public static boolean setSpinnerSelectionFromIdentifier(Spinner spinner, String identifier) {
-        spinner.setSelection(0, false);
-        for (int i = 0; i < spinner.getCount(); i++) {
-            if (StringUtils.parseIdentifier(spinner.getItemAtPosition(i)).equals(identifier)) {
-                spinner.setSelection(i, false);
-                return true;
-            }
-        }
-        return false;
-    }
-
-    public static boolean setSpinnerSelectionFromNumber(Spinner spinner, String number) {
-        spinner.setSelection(0, false);
-        for (int i = 0; i < spinner.getCount(); i++) {
-            if (StringUtils.parseNumber(spinner.getItemAtPosition(i)).equals(number)) {
-                spinner.setSelection(i, false);
-                return true;
-            }
-        }
-        return false;
-    }
-
-    public static void setupTabLayout(final View view, int tabLayoutResId, final int... tabResIds) {
-        final Callback<Integer> tabSelectedCallback = (position) -> {
-            for (int i = 0; i < tabResIds.length; i++) {
-                View tabView = view.findViewById(tabResIds[i]);
-                tabView.setVisibility(position == i ? View.VISIBLE : View.GONE);
-            }
-        };
-
-        TabLayout tabLayout = view.findViewById(tabLayoutResId);
-        for (int i = 0; i < tabResIds.length; i++) {
-            TabLayout.Tab tab = tabLayout.getTabAt(i);
-            if (view.getResources().getString(R.string.xr).compareTo(tab.getText().toString()) == 0) {
-                tab.view.setVisibility(XrActivity.isSupported() ? View.VISIBLE : View.GONE);
-            }
-        }
-
-        tabLayout.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
-            @Override
-            public void onTabSelected(TabLayout.Tab tab) {
-                tabSelectedCallback.call(tab.getPosition());
-            }
-
-            @Override
-            public void onTabUnselected(TabLayout.Tab tab) {}
-
-            @Override
-            public void onTabReselected(TabLayout.Tab tab) {
-                tabSelectedCallback.call(tab.getPosition());
-            }
-        });
-        tabLayout.getTabAt(0).select();
-    }
-
     public static void findViewsWithClass(ViewGroup parent, Class viewClass, ArrayList<View> outViews) {
         for (int i = 0, childCount = parent.getChildCount(); i < childCount; i++) {
             View child = parent.getChildAt(i);
@@ -330,21 +186,6 @@ public abstract class AppUtils {
 
     public static String getNativeLibDir(Context context) {
         return context.getApplicationInfo().nativeLibraryDir;
-    }
-
-    public static void runDelayed(Runnable callback, long delay) {
-        if (callback == null) {
-            return;
-        }
-
-        Timer timer = new Timer();
-
-        timer.schedule(new TimerTask() {
-            @Override
-            public void run() {
-                callback.run();
-            }
-        }, delay);
     }
 
 }

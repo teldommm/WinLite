@@ -36,8 +36,6 @@ import java.util.Stack;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 
-
-
 public abstract class FileUtils {
 
     private static final String TAG = "FileUtils";
@@ -189,8 +187,6 @@ public abstract class FileUtils {
         return true;
     }
 
-
-
     public static boolean copy(Context context, Object src, File dstFile, Callback<File> callback) {
         if (src instanceof File) {
             File sourceFile = (File) src;
@@ -246,9 +242,6 @@ public abstract class FileUtils {
 
         return false;
     }
-
-
-
 
     public static void copy(Context context, String assetFile, File dstFile) {
         if (isDirectory(context, assetFile)) {
@@ -343,6 +336,11 @@ public abstract class FileUtils {
     public static String getFilePathFromUriUsingSAF(Context context, Uri uri) {
         Log.d(TAG, "getFilePathFromUriUsingSAF called with URI: " + uri.toString());
 
+        // A folder or file picked in the app's own picker is stored as a file:// URI (or a bare
+        // absolute path); there is nothing to resolve. Older SAF tree URIs fall through below.
+        if ("file".equals(uri.getScheme())) return uri.getPath();
+        if (uri.getScheme() == null && uri.getPath() != null && uri.getPath().startsWith("/")) return uri.getPath();
+
         String documentId;
         try {
             documentId = DocumentsContract.getTreeDocumentId(uri);
@@ -365,11 +363,14 @@ public abstract class FileUtils {
 
         if ("primary".equalsIgnoreCase(type)) {
             return Environment.getExternalStorageDirectory() + "/" + path;
-        } else {
-            return "/mnt/media_rw/" + type + "/" + path;
         }
-    }
 
+        String volumePath = "/storage/" + type + (path.isEmpty() ? "" : "/" + path);
+        if (new File(volumePath).exists()) return volumePath;
+
+        Log.w(TAG, volumePath + " is not accessible, falling back to /mnt/media_rw");
+        return "/mnt/media_rw/" + type + "/" + path;
+    }
 
     public static String getFilePathFromUri(Context context, Uri uri) {
         Log.d(TAG, "getFilePathFromUri called with URI: " + uri.toString());
@@ -377,7 +378,6 @@ public abstract class FileUtils {
         Log.d(TAG, "File path obtained: " + filePath);
         return filePath;
     }
-
 
     public static boolean contentEquals(File origin, File target) {
         if (origin.length() != target.length()) return false;
@@ -393,10 +393,6 @@ public abstract class FileUtils {
         catch (IOException e) {
             return false;
         }
-    }
-
-    public static void getSizeAsync(File file, Callback<Long> callback) {
-        Executors.newSingleThreadExecutor().execute(() -> getSize(file, callback));
     }
 
     private static void getSize(File file, Callback<Long> callback) {
@@ -452,10 +448,6 @@ public abstract class FileUtils {
         }
     }
 
-    public static String toRelativePath(String basePath, String fullPath) {
-        return StringUtils.removeEndSlash((fullPath.startsWith("/") ? "/" : "")+(new File(basePath).toURI().relativize(new File(fullPath).toURI()).getPath()));
-    }
-
     public static int readInt(String path) {
         int result = 0;
         try {
@@ -474,26 +466,6 @@ public abstract class FileUtils {
         }
         catch (IOException e) {
             return "";
-        }
-    }
-
-    public static String readAssetsFile(Context context, String fileName) {
-        try {
-            String l;
-            AssetManager assetManager = context.getAssets();
-            InputStream is = assetManager.open(fileName);
-
-            BufferedReader reader = new BufferedReader(new InputStreamReader(is));
-            StringBuilder sb = new StringBuilder();
-
-            while ((l = reader.readLine()) != null) {
-                sb.append(l);
-            }
-
-            reader.close();
-            return sb.toString();
-        } catch (IOException e) {
-            return null;
         }
     }
 
@@ -536,7 +508,14 @@ public abstract class FileUtils {
 
         return null;
     }
+
     public static String getUriFileName(Context context, Uri uri) {
+        // A file:// URI has no content provider to ask for a display name.
+        if ("file".equals(uri.getScheme())) {
+            String path = uri.getPath();
+            return path != null ? new File(path).getName() : null;
+        }
+
         String fileName = null;
         Cursor cursor = context.getContentResolver().query(uri, null, null, null, null);
 
@@ -550,26 +529,45 @@ public abstract class FileUtils {
         return fileName;
     }
 
-    public static boolean saveBitmapToFile(Bitmap bitmap, File file) {
-        try (FileOutputStream out = new FileOutputStream(file)) {
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
-            out.flush();
-            return true;
+    public static boolean fileContainsAny(File file, String... markers) {
+        byte[][] needles = new byte[markers.length][];
+        int maxNeedle = 0;
+        for (int i = 0; i < markers.length; i++) {
+            needles[i] = markers[i].getBytes(StandardCharsets.US_ASCII);
+            maxNeedle = Math.max(maxNeedle, needles[i].length);
+        }
+
+        final int chunkSize = 64 * 1024;
+        byte[] buffer = new byte[chunkSize + maxNeedle];
+        try (FileInputStream input = new FileInputStream(file)) {
+            int carry = 0;
+            int read;
+            while ((read = input.read(buffer, carry, chunkSize)) != -1) {
+                int length = carry + read;
+                for (byte[] needle : needles) {
+                    if (indexOfBytes(buffer, length, needle) >= 0) return true;
+                }
+
+                carry = Math.min(length, maxNeedle - 1);
+                System.arraycopy(buffer, length - carry, buffer, 0, carry);
+            }
         } catch (IOException e) {
-            Log.e(TAG, "Error saving bitmap to file: " + file.getAbsolutePath(), e);
             return false;
         }
+        return false;
     }
 
-    public static boolean writeToBinaryFile(String filename, int position, int data) {
-        try (RandomAccessFile file = new RandomAccessFile(filename, "rw")) {
-           file.seek(position);
-           file.write(data);
-           return true;
-        } catch (IOException e) {
-            Log.e(TAG, "Failed to write data " + data + " at " + position + " to " + filename);
-            return false;
+    private static int indexOfBytes(byte[] haystack, int haystackLength, byte[] needle) {
+        if (needle.length == 0 || needle.length > haystackLength) return -1;
+
+        outer:
+        for (int i = 0; i <= haystackLength - needle.length; i++) {
+            for (int j = 0; j < needle.length; j++) {
+                if (haystack[i + j] != needle[j]) continue outer;
+            }
+            return i;
         }
+        return -1;
     }
 
 }

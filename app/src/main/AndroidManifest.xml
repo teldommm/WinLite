@@ -3,24 +3,8 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Declare features that might be needed -->
-    <uses-feature
-        android:glEsVersion="0x00020000"
-        android:required="true" />
-    <uses-feature
-        android:name="android.hardware.vr.headtracking"
-        android:required="false" />
-    <uses-feature
-        android:name="com.oculus.feature.PASSTHROUGH"
-        android:required="false" />
-    <uses-feature
-        android:name="oculus.software.handtracking"
-        android:required="false" />
-    <uses-feature
-        android:name="oculus.software.overlay_keyboard"
-        android:required="false" />
+    <uses-feature android:glEsVersion="0x00020000" android:required="true" />
 
-    <!-- Permissions (unique, no duplicates) -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
@@ -28,17 +12,21 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+    <!-- DirectAudio microphone capture; requested only when the user turns the microphone on. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
     <uses-permission android:name="com.android.launcher.permission.INSTALL_SHORTCUT" />
     <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission
-        android:name="android.permission.WRITE_SECURE_SETTINGS"
-        tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
 
     <application
-        android:label="Winlator Ludashi"
+        android:name="com.winlator.cmod.WinlatorApp"
+        android:label="WinLite"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/AppTheme"
@@ -48,10 +36,25 @@
         android:allowAudioPlaybackCapture="true"
         android:hardwareAccelerated="true"
         android:supportsRtl="true"
-        android:forceDarkAllowed="false"
         tools:ignore="DataExtractionRules,GoogleAppIndexingWarning">
 
-        <!-- Main activity -->
+        <activity android:name=".steam.SteamFriendsActivity" android:screenOrientation="sensor" android:exported="false" android:theme="@style/AppThemeFullscreen" android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity android:name=".steam.StoreSettingsActivity" android:screenOrientation="sensor" android:theme="@style/AppThemeFullscreen" android:windowSoftInputMode="adjustResize" android:exported="false" />
+        <activity android:name=".steam.SteamActivity" android:screenOrientation="sensor" android:theme="@style/AppThemeFullscreen" android:windowSoftInputMode="adjustResize" android:exported="false" />
+        <service android:name=".steam.SteamService" android:foregroundServiceType="dataSync" android:exported="false" />
+
+        <service
+            android:name="com.winlator.cmod.services.NotificationService"
+            android:foregroundServiceType="specialUse"
+            android:exported="false" />
+
+        <activity
+            android:name="com.winlator.cmod.OnboardingActivity"
+            android:theme="@style/AppThemeFullscreen.Dark"
+            android:screenOrientation="behind"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|density|navigation"
+            android:exported="false" />
+
         <activity
             android:name="com.winlator.cmod.MainActivity"
             android:theme="@style/AppTheme.Dark"
@@ -65,12 +68,6 @@
         </activity>
 
         <activity
-            android:name="com.winlator.cmod.BigPictureActivity"
-            android:theme="@style/Theme.AppCompat"
-            android:exported="false" />
-
-
-        <activity
             android:name="com.winlator.cmod.XServerDisplayActivity"
             android:theme="@style/AppThemeFullscreen"
             android:launchMode="singleTask"
@@ -78,22 +75,6 @@
             android:screenOrientation="sensorLandscape"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|density|navigation"
             android:exported="true" />
-
-        <activity
-            android:name="com.winlator.cmod.XrActivity"
-            android:theme="@style/AppThemeFullscreen"
-            android:launchMode="singleTask"
-            android:resizeableActivity="false"
-            android:screenOrientation="landscape"
-            android:process=":vr_process"
-            android:configChanges="density|orientation|screenSize|keyboard|keyboardHidden|uiMode"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="com.oculus.intent.category.VR" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
 
         <activity
             android:name="com.winlator.cmod.ControlsEditorActivity"
@@ -107,28 +88,20 @@
             android:screenOrientation="sensor"
             android:exported="false" />
 
-
-
-        <receiver
-            android:name=".ShortcutBroadcastReceiver"
-            android:exported="true">
+        <receiver android:name=".ShortcutBroadcastReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="com.winlator.cmod.SHORTCUT_ADDED" />
             </intent-filter>
         </receiver>
 
-        <!-- FileProvider for sharing files -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="com.winlator.cmod.tileprovider"
             android:exported="false"
             android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
         </provider>
 
-        <!-- Provider for Winlator’s DocumentProvider or similar usage -->
         <provider
             android:name=".core.WinlatorFilesProvider"
             android:authorities="com.winlator.cmod.core.WinlatorFilesProvider"
@@ -140,11 +113,7 @@
             </intent-filter>
         </provider>
 
-        <meta-data
-            android:name="com.samsung.android.multidisplay.keep_process_alive"
-            android:value="false"/>
-        <meta-data
-            android:name="android.allow_multiple_resumed_activities"
-            android:value="true" />
+        <meta-data android:name="com.samsung.android.multidisplay.keep_process_alive" android:value="false"/>
+        <meta-data android:name="android.allow_multiple_resumed_activities" android:value="true" />
     </application>
 </manifest>

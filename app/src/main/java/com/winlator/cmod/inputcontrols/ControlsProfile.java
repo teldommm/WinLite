@@ -20,7 +20,13 @@ import java.util.Locale;
 public class ControlsProfile implements Comparable<ControlsProfile> {
     public final int id;
     private String name;
+    public static final float MIN_CURSOR_SPEED = 0.1f;
+    // Same 10..200 % range as Cursor Speed; stored values above it (older
+    // profiles) are clamped on load.
+    public static final float MAX_CURSOR_SPEED = 2.0f;
     private float cursorSpeed = 1.0f;
+    private int themeColor = 0;
+    private int fillColor = 0;
     private final ArrayList<ControlElement> elements = new ArrayList<>();
     private final ArrayList<ExternalController> controllers = new ArrayList<>();
     private final List<ControlElement> immutableElements = Collections.unmodifiableList(elements);
@@ -43,12 +49,36 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
         this.name = name;
     }
 
-    public float getCursorSpeed() {
-        return cursorSpeed;
+    /**
+     * Legacy "cursorSpeed" from the .icp. Nothing reads it at runtime any more: stick / D-pad /
+     * button / external-gamepad MOUSE_MOVE bindings follow the global Cursor Speed (in-game
+     * sidebar / Settings). Still loaded and saved so profiles round-trip unchanged for other
+     * Winlator builds that do use it.
+     *
+     * Sanitized because the loader passes NaN when the .icp has no "cursorSpeed" field (and
+     * JSONObject.put() rejects NaN, which made save() fail), and to drop float noise such as
+     * 1.0000001 that some shared profiles carry.
+     */
+    public void setCursorSpeed(float cursorSpeed) {
+        if (Float.isNaN(cursorSpeed) || Float.isInfinite(cursorSpeed) || cursorSpeed <= 0f) cursorSpeed = 1.0f;
+        cursorSpeed = Math.max(MIN_CURSOR_SPEED, Math.min(MAX_CURSOR_SPEED, cursorSpeed));
+        this.cursorSpeed = Math.round(cursorSpeed * 100f) / 100f;
     }
 
-    public void setCursorSpeed(float cursorSpeed) {
-        this.cursorSpeed = cursorSpeed;
+    public int getThemeColor() {
+        return themeColor;
+    }
+
+    public void setThemeColor(int themeColor) {
+        this.themeColor = themeColor;
+    }
+
+    public int getFillColor() {
+        return fillColor;
+    }
+
+    public void setFillColor(int color) {
+        fillColor = color;
     }
 
     public boolean isVirtualGamepad() {
@@ -81,15 +111,21 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
     public ExternalController getController(int deviceId) {
         if (!controllersLoaded) loadControllers();
         
+        // First try direct deviceId match
         for (ExternalController controller : controllers) {
             if (controller.getDeviceId() == deviceId) return controller;
         }
         
+        // If no match, try to find by descriptor
         android.view.InputDevice device = android.view.InputDevice.getDevice(deviceId);
         if (device != null) {
             String descriptor = device.getDescriptor();
             for (ExternalController controller : controllers) {
                 if (controller.getId().equals(descriptor)) {
+                    // Same physical controller under a new device id (reconnected): remember the
+                    // new id, or its slot would be keyed by the old one and the game would see a
+                    // second gamepad.
+                    controller.setDeviceId(deviceId);
                     return controller;
                 }
             }
@@ -120,6 +156,8 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
             data.put("id", id);
             data.put("name", name);
             data.put("cursorSpeed", Float.valueOf(cursorSpeed));
+            if (themeColor != 0) data.put("themeColor", themeColor);
+            if (fillColor != 0) data.put("fillColor", fillColor);
 
             JSONArray elementsJSONArray = new JSONArray();
             if (!elementsLoaded && file.isFile()) {
@@ -153,6 +191,12 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
 
     public void addElement(ControlElement element) {
         elements.add(element);
+        elementsLoaded = true;
+    }
+
+    public void addElementAt(int index, ControlElement element) {
+        if (index < 0 || index > elements.size()) elements.add(element);
+        else elements.add(index, element);
         elementsLoaded = true;
     }
 
@@ -205,6 +249,33 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
         return controllers;
     }
 
+    /**
+     * Sets virtualGamepad from the saved JSON without needing the view, so the on-screen pad's
+     * slot can be created before Wine enumerates /dev/input (loadElements only runs on first draw).
+     */
+    public void prepareGamepad() {
+        if (elementsLoaded) return;
+        boolean found = false;
+        File file = getProfileFile(context, id);
+        if (file.isFile()) {
+            try {
+                JSONArray elementsJSONArray = new JSONObject(FileUtils.readString(file)).getJSONArray("elements");
+                for (int i = 0; i < elementsJSONArray.length() && !found; i++) {
+                    JSONArray bindings = elementsJSONArray.getJSONObject(i).getJSONArray("bindings");
+                    boolean allGamepad = true;
+                    for (int j = 0; j < bindings.length(); j++) {
+                        if (!Binding.fromString(bindings.getString(j)).isGamepad()) allGamepad = false;
+                    }
+                    if (allGamepad) found = true;
+                }
+            }
+            catch (JSONException e) {
+                e.printStackTrace();
+            }
+        }
+        virtualGamepad = found;
+    }
+
     public void loadElements(InputControlsView inputControlsView) {
         elements.clear();
         elementsLoaded = false;
@@ -215,27 +286,18 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
 
         try {
             JSONObject profileJSONObject = new JSONObject(FileUtils.readString(file));
+            if (profileJSONObject.has("themeColor")) themeColor = profileJSONObject.getInt("themeColor");
+            fillColor = profileJSONObject.optInt("fillColor", 0);
             JSONArray elementsJSONArray = profileJSONObject.getJSONArray("elements");
             for (int i = 0; i < elementsJSONArray.length(); i++) {
                 JSONObject elementJSONObject = elementsJSONArray.getJSONObject(i);
-                ControlElement element = new ControlElement(inputControlsView);
-                element.setType(ControlElement.Type.valueOf(elementJSONObject.getString("type")));
-                element.setShape(ControlElement.Shape.valueOf(elementJSONObject.getString("shape")));
-                element.setToggleSwitch(elementJSONObject.getBoolean("toggleSwitch"));
-                element.setX((int)(elementJSONObject.getDouble("x") * inputControlsView.getMaxWidth()));
-                element.setY((int)(elementJSONObject.getDouble("y") * inputControlsView.getMaxHeight()));
-                element.setScale((float)elementJSONObject.getDouble("scale"));
-                element.setText(elementJSONObject.getString("text"));
-                element.setIconId(elementJSONObject.getInt("iconId"));
-                if (elementJSONObject.has("range")) element.setRange(ControlElement.Range.valueOf(elementJSONObject.getString("range")));
-                if (elementJSONObject.has("orientation")) element.setOrientation((byte)elementJSONObject.getInt("orientation"));
+                ControlElement element = elementFromJSON(elementJSONObject, inputControlsView);
+                // Same as before the refactor: one broken element aborts the load.
+                if (element == null) throw new JSONException("Invalid control element at index " + i);
 
                 boolean hasGamepadBinding = true;
-                JSONArray bindingsJSONArray = elementJSONObject.getJSONArray("bindings");
-                for (int j = 0; j < bindingsJSONArray.length(); j++) {
-                    Binding binding = Binding.fromString(bindingsJSONArray.getString(j));
-                    element.setBindingAt(j, Binding.fromString(bindingsJSONArray.getString(j)));
-                    if (!binding.isGamepad()) hasGamepadBinding = false;
+                for (int j = 0; j < element.getBindingCount(); j++) {
+                    if (!element.getBindingAt(j).isGamepad()) hasGamepadBinding = false;
                 }
 
                 if (!virtualGamepad && hasGamepadBinding) virtualGamepad = true;
@@ -245,6 +307,48 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
         }
         catch (JSONException e) {
             e.printStackTrace();
+        }
+    }
+
+    // One element from its saved JSON (the same shape ControlElement.toJSONObject() writes).
+    // Shared by loadElements() and the editor's Duplicate action, so a copy carries every field
+    // exactly the way a reload would.
+    public static ControlElement elementFromJSON(JSONObject elementJSONObject, InputControlsView inputControlsView) {
+        if (elementJSONObject == null) return null;
+        try {
+            ControlElement element = new ControlElement(inputControlsView);
+            element.setType(ControlElement.Type.valueOf(elementJSONObject.getString("type")));
+            element.setShape(ControlElement.Shape.valueOf(elementJSONObject.getString("shape")));
+            element.setToggleSwitch(elementJSONObject.getBoolean("toggleSwitch"));
+            element.setX((int)(elementJSONObject.getDouble("x") * inputControlsView.getMaxWidth()));
+            element.setY((int)(elementJSONObject.getDouble("y") * inputControlsView.getMaxHeight()));
+            element.setScale((float)elementJSONObject.getDouble("scale"));
+            element.setText(elementJSONObject.getString("text"));
+            element.setIconId(elementJSONObject.getInt("iconId"));
+            if (elementJSONObject.has("range")) element.setRange(ControlElement.Range.valueOf(elementJSONObject.getString("range")));
+            if (elementJSONObject.has("orientation")) element.setOrientation((byte)elementJSONObject.getInt("orientation"));
+            if (elementJSONObject.has("opacity")) element.setOpacity((float)elementJSONObject.getDouble("opacity"));
+            if (elementJSONObject.has("customColor")) element.setCustomColor(elementJSONObject.getInt("customColor"));
+            element.setCustomFillColor(elementJSONObject.optInt("fillColor", 0));
+            if (elementJSONObject.has("mouseMoveMode")) element.setMouseMoveMode(elementJSONObject.getBoolean("mouseMoveMode"));
+            element.setTouchThrough(elementJSONObject.optBoolean("touchThrough", false));
+            // Older profiles could store both flags. Keep Touch Through where it already took precedence.
+            if (!element.isTouchThroughEnabled()) {
+                element.setSwipeable(elementJSONObject.optBoolean("swipeable", false));
+            }
+            element.setDynamicStick(elementJSONObject.optBoolean("dynamicStick", false));
+            element.setZoneScale((float) elementJSONObject.optDouble("zoneScale", ControlElement.DEFAULT_ZONE_SCALE));
+            element.setFollowSpeed((float) elementJSONObject.optDouble("followSpeed", ControlElement.DEFAULT_FOLLOW_SPEED));
+            if (elementJSONObject.has("customIconPath")) element.setCustomIconPath(elementJSONObject.getString("customIconPath"));
+            JSONArray bindingsJSONArray = elementJSONObject.getJSONArray("bindings");
+            for (int j = 0; j < bindingsJSONArray.length(); j++) {
+                element.setBindingAt(j, Binding.fromString(bindingsJSONArray.getString(j)));
+            }
+            return element;
+        }
+        catch (JSONException e) {
+            e.printStackTrace();
+            return null;
         }
     }
 }

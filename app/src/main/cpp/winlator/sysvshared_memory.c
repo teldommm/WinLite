@@ -1,25 +1,18 @@
-#include <stdio.h>
-#include <stdlib.h>
-#include <sys/mman.h>
-#include <sys/socket.h>
-#include <sys/un.h>
-#include <unistd.h>
-#include <string.h>
 #include <fcntl.h>
-#include <stdbool.h>
-#include <pthread.h>
-#include <sys/ipc.h>
-#include <sys/syscall.h>
 #include <jni.h>
-#include <android/log.h>
-
-#define __u32 uint32_t
 #include <linux/ashmem.h>
-
-#define printf(...) __android_log_print(ANDROID_LOG_DEBUG, "System.out", __VA_ARGS__);
+#include <linux/memfd.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 
 static int ashmemCreateRegion(const char* name, int64_t size) {
-    int fd = open("/dev/ashmem", O_RDWR);
+    int fd = open("/dev/ashmem", O_RDWR | O_CLOEXEC);
     if (fd < 0) return -1;
 
     char nameBuffer[ASHMEM_NAME_LEN] = {0};
@@ -38,7 +31,7 @@ static int ashmemCreateRegion(const char* name, int64_t size) {
     return -1;
 }
 
-static int memfd_create(const char *name, unsigned int flags) {
+static int create_memfd(const char *name, unsigned int flags) {
 #ifdef __NR_memfd_create
     return syscall(__NR_memfd_create, name, flags);
 #else
@@ -47,7 +40,7 @@ static int memfd_create(const char *name, unsigned int flags) {
 }
 
 JNIEXPORT jint JNICALL
-Java_com_winlator_cmod_sysvshm_SysVSharedMemory_ashmemCreateRegion(JNIEnv *env, jobject obj, jint index,
+Java_com_winlator_cmod_sysvshm_SysVSharedMemory_ashmemCreateRegion(JNIEnv *env, jclass type, jint index,
                                                               jlong size) {
     char name[32];
     sprintf(name, "sysvshm-%d", index);
@@ -55,14 +48,16 @@ Java_com_winlator_cmod_sysvshm_SysVSharedMemory_ashmemCreateRegion(JNIEnv *env, 
 }
 
 JNIEXPORT jobject JNICALL
-Java_com_winlator_cmod_sysvshm_SysVSharedMemory_mapSHMSegment(JNIEnv *env, jobject obj, jint fd, jlong size, jint offset, jboolean readonly) {
+Java_com_winlator_cmod_sysvshm_SysVSharedMemory_mapSHMSegment(JNIEnv *env, jclass type, jint fd, jlong size, jint offset, jboolean readonly) {
     char *data = mmap(NULL, size, readonly ? PROT_READ : PROT_WRITE | PROT_READ, MAP_SHARED, fd, offset);
     if (data == MAP_FAILED) return NULL;
-    return (*env)->NewDirectByteBuffer(env, data, size);
+    jobject buffer = (*env)->NewDirectByteBuffer(env, data, size);
+    if (!buffer) munmap(data, size);
+    return buffer;
 }
 
 JNIEXPORT void JNICALL
-Java_com_winlator_cmod_sysvshm_SysVSharedMemory_unmapSHMSegment(JNIEnv *env, jobject obj, jobject data,
+Java_com_winlator_cmod_sysvshm_SysVSharedMemory_unmapSHMSegment(JNIEnv *env, jclass type, jobject data,
                                                            jlong size) {
     char *dataAddr = (*env)->GetDirectBufferAddress(env, data);
     munmap(dataAddr, size);
@@ -70,10 +65,12 @@ Java_com_winlator_cmod_sysvshm_SysVSharedMemory_unmapSHMSegment(JNIEnv *env, job
 
 JNIEXPORT jint JNICALL
 Java_com_winlator_cmod_sysvshm_SysVSharedMemory_createMemoryFd(JNIEnv *env, jclass obj, jstring name,
-                                                          jint size) {
+                                                          jlong size) {
+    if (size <= 0) return -1;
     const char *namePtr = (*env)->GetStringUTFChars(env, name, 0);
 
-    int fd = memfd_create(namePtr, MFD_ALLOW_SEALING);
+    if (!namePtr) return -1;
+    int fd = create_memfd(namePtr, MFD_CLOEXEC | MFD_ALLOW_SEALING);
     (*env)->ReleaseStringUTFChars(env, name, namePtr);
 
     if (fd < 0) return -1;

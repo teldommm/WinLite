@@ -32,15 +32,39 @@ public class ExeIconExtractor {
         return extractAndSave(exeFile, destinationFile, false);
     }
 
-    public static boolean extractCover(File exeFile, File destinationFile) {
-        return extractAndSave(exeFile, destinationFile, true);
-    }
-
     public static void extractAsync(File exeFile, File destinationFile, boolean isCover, Runnable onComplete) {
         executor.submit(() -> {
             boolean ok = extractAndSave(exeFile, destinationFile, isCover);
             if (ok && onComplete != null) onComplete.run();
         });
+    }
+
+    /**
+     * Builds the 600x900 placeholder cover (blurred colour wash of the icon, vignette, icon with a
+     * shadow in the middle) from an icon the caller already has, and writes it atomically so a
+     * half-written file is never picked up by a tile. The icon is not recycled here.
+     */
+    public static boolean saveCoverFromIcon(Bitmap icon, File destinationFile) {
+        if (icon == null || icon.isRecycled() || icon.getWidth() <= 0 || icon.getHeight() <= 0) return false;
+        File parent = destinationFile.getParentFile();
+        if (parent != null && !parent.exists() && !parent.mkdirs()) return false;
+        File temp = new File(destinationFile.getPath() + ".tmp");
+        Bitmap cover = null;
+        try {
+            cover = buildCover(icon);
+            try (FileOutputStream out = new FileOutputStream(temp)) {
+                if (!cover.compress(Bitmap.CompressFormat.PNG, 100, out)) return false;
+            }
+            if (temp.renameTo(destinationFile)) return true;
+            destinationFile.delete();
+            return temp.renameTo(destinationFile);
+        } catch (Exception e) {
+            Log.e(TAG, "[saveCoverFromIcon] " + e.getMessage(), e);
+            return false;
+        } finally {
+            if (cover != null && !cover.isRecycled()) cover.recycle();
+            if (temp.exists()) temp.delete();
+        }
     }
 
     public static Bitmap extractBitmap(File exeFile) {
@@ -83,7 +107,14 @@ public class ExeIconExtractor {
         if (raw == null) {
             Log.w(TAG, "[extractAndSave:" + label + "] PE extraction returned null for: " + exeFile.getName()
                     + " — no icon found or format not supported");
-            return false;
+            if (!isCover) return false;
+            // Cover fallback: generate a 32x32 solid-color placeholder so the cover
+            // pipeline still produces an image (dark blurred background + no icon).
+            // getDominantColor / darkenColor are unused by the caller but kept for
+            // possible future use.
+            Log.d(TAG, "[extractAndSave:cover] Generating fallback solid-color cover");
+            raw = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888);
+            raw.eraseColor(0xFF1A1A2E);
         }
         Log.d(TAG, "[extractAndSave:" + label + "] Raw bitmap obtained: "
                 + raw.getWidth() + "x" + raw.getHeight());
@@ -165,7 +196,9 @@ public class ExeIconExtractor {
                 : idealDraw;
 
         int left = (COVER_WIDTH  - iconDraw) / 2;
-        int top  = (COVER_HEIGHT - iconDraw) / 2;
+        // A little above centre: library tiles darken the bottom third for the title and put the
+        // menu button in the top-right corner, so the icon sits clear of both.
+        int top  = (COVER_HEIGHT - iconDraw) / 2 - (int) (COVER_HEIGHT * 0.04f);
 
         Bitmap drawIcon = icon;
         if (srcSize < iconDraw) {

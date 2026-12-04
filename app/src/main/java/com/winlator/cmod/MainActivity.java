@@ -1,7 +1,6 @@
 package com.winlator.cmod;
 
 import android.Manifest;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
@@ -13,346 +12,297 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.Settings;
-import android.text.Html;
-import android.text.SpannableString;
-import android.text.method.LinkMovementMethod;
-import android.text.style.ForegroundColorSpan;
 import android.util.Log;
-import android.view.MenuItem;
 import android.view.View;
-import android.widget.TextView;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 
 import androidx.annotation.IntRange;
 import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
-import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
-import androidx.core.view.GravityCompat;
-import androidx.drawerlayout.widget.DrawerLayout;
-import androidx.fragment.app.Fragment;
-import androidx.fragment.app.FragmentManager;
+import androidx.compose.ui.platform.ComposeView;
 import androidx.preference.PreferenceManager;
 
-import com.google.android.material.navigation.NavigationView;
 import com.winlator.cmod.R;
-import com.winlator.cmod.contentdialog.ContentDialog;
+import com.winlator.cmod.core.AppUtils;
 import com.winlator.cmod.core.Callback;
 import com.winlator.cmod.core.ImageUtils;
 import com.winlator.cmod.core.PreloaderDialog;
 import com.winlator.cmod.container.ContainerManager;
 import com.winlator.cmod.core.WineThemeManager;
+import com.winlator.cmod.ui.shell.MainShellController;
+import com.winlator.cmod.ui.shell.MainShellHost;
+import com.winlator.cmod.ui.shell.ShellDetail;
+import com.winlator.cmod.ui.ThemedAlertHost;
 import com.winlator.cmod.xenvironment.ImageFsInstaller;
+import com.winlator.cmod.services.NotificationService;
 
 import java.io.File;
-import java.util.List;
+import com.winlator.cmod.core.AppDefaults;
 
-public class MainActivity extends AppCompatActivity implements NavigationView.OnNavigationItemSelectedListener {
+public class MainActivity extends AppCompatActivity {
     public static final @IntRange(from = 1, to = 19) byte CONTAINER_PATTERN_COMPRESSION_LEVEL = 9;
-    public static final byte PERMISSION_WRITE_EXTERNAL_STORAGE_REQUEST_CODE = 1;
+    public static final int PERMISSION_WRITE_EXTERNAL_STORAGE_REQUEST_CODE = 500;
+    public static final int PERMISSION_POST_NOTIFICATIONS_REQUEST_CODE = 501;
     public static final byte OPEN_FILE_REQUEST_CODE = 2;
     public static final byte EDIT_INPUT_CONTROLS_REQUEST_CODE = 3;
     public static final byte OPEN_DIRECTORY_REQUEST_CODE = 4;
     public static final byte OPEN_IMAGE_REQUEST_CODE = 5;
-    private DrawerLayout drawerLayout;
+    public static final String NOTIFICATION_CHANNEL_ID = "Winlator";
+    public static final int NOTIFICATION_ID = 100;
+    private static final String ORIENTATION_MODE_AUTO = "auto";
+    private static final String ORIENTATION_MODE_VERTICAL = "vertical";
+    private static final String ORIENTATION_MODE_HORIZONTAL = "horizontal";
+    private MainShellController mainShell;
     public final PreloaderDialog preloaderDialog = new PreloaderDialog(this);
     private boolean editInputControls = false;
     private int selectedProfileId;
+    private Intent notificationService;
     private SharedPreferences sharedPreferences;
     private ContainerManager containerManager;
     private boolean isDarkMode;
+    private boolean orientationLocked;
+    private String orientationMode = ORIENTATION_MODE_AUTO;
+
+    private void createNotificationChannel() {
+        String name = "WinLite";
+        String description = "WinLite XServer Messages";
+        int importance = NotificationManager.IMPORTANCE_LOW;
+        NotificationChannel channel = new NotificationChannel(NOTIFICATION_CHANNEL_ID, name, importance);
+        channel.setDescription(description);
+        NotificationManager notificationManager = getSystemService(NotificationManager.class);
+        notificationManager.createNotificationChannel(channel);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
+        sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this);
+        orientationMode = sharedPreferences.getString("orientation_mode", ORIENTATION_MODE_AUTO);
+        orientationLocked = sharedPreferences.getBoolean("orientation_locked", false);
 
-        SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this);
-
-        boolean isBigPictureModeEnabled = sharedPreferences.getBoolean("enable_big_picture_mode", false);
-
-        if (isBigPictureModeEnabled) {
-            Intent intent = new Intent(MainActivity.this, BigPictureActivity.class);
-            startActivity(intent);
+        // Persist the default value on first run so all other components
+        // (dialogs, fragments) read the correct value instead of their own default
+        if (!sharedPreferences.contains("dark_mode")) {
+            sharedPreferences.edit().putBoolean("dark_mode", true).apply();
         }
 
-        sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this);
         isDarkMode = sharedPreferences.getBoolean("dark_mode", true);
 
         if (isDarkMode) {
+            AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES);
             setTheme(R.style.AppTheme_Dark);
         } else {
+            AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO);
             setTheme(R.style.AppTheme);
         }
 
-        setContentView(R.layout.main_activity);
+        super.onCreate(savedInstanceState);
+        applyOrientationMode();
+        applyImmersiveMode();
 
-        drawerLayout = findViewById(R.id.DrawerLayout);
-        NavigationView navigationView = findViewById(R.id.NavigationView);
-        navigationView.setNavigationItemSelectedListener(this);
-
-        setSupportActionBar(findViewById(R.id.Toolbar));
-        ActionBar actionBar = getSupportActionBar();
-        if (actionBar != null) {
-            actionBar.setDisplayHomeAsUpEnabled(true);
-            actionBar.setHomeAsUpIndicator(R.drawable.icon_action_bar_menu);
+        if (!sharedPreferences.getBoolean(OnboardingActivity.PREF_ONBOARDING_COMPLETE, false)) {
+            startActivity(new Intent(this, OnboardingActivity.class));
+            finish();
+            return;
         }
 
-        int textColor = isDarkMode ? Color.WHITE : Color.BLACK;
-        setNavigationViewItemTextColor(navigationView, textColor);
+        notificationService = new Intent(this, NotificationService.class);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED))
+            createNotificationChannel();
 
-        File winlatorDir = new File(SettingsFragment.DEFAULT_WINLATOR_PATH);
+        setContentView(R.layout.main_activity);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            getWindow().setStatusBarColor(Color.BLACK);
+            getWindow().setNavigationBarColor(Color.BLACK);
+        }
+
+        File winlatorDir = new File(AppDefaults.DEFAULT_WINLATOR_PATH);
         if (!winlatorDir.exists())
             winlatorDir.mkdirs();
-        
+
         containerManager = new ContainerManager(this);
 
         Intent intent = getIntent();
         editInputControls = intent.getBooleanExtra("edit_input_controls", false);
+        int initialTab;
         if (editInputControls) {
             selectedProfileId = intent.getIntExtra("selected_profile_id", 0);
-            actionBar.setHomeAsUpIndicator(R.drawable.icon_action_bar_back);
-            onNavigationItemSelected(navigationView.getMenu().findItem(R.id.main_menu_input_controls));
-            navigationView.setCheckedItem(R.id.main_menu_input_controls);
+            initialTab = R.id.main_menu_input_controls;
         } else {
             int selectedMenuItemId = intent.getIntExtra("selected_menu_item_id", 0);
-            int menuItemId;
-            if (selectedMenuItemId > 0) {
-                menuItemId = selectedMenuItemId;
+            if (MainShellController.isTab(selectedMenuItemId)) {
+                initialTab = selectedMenuItemId;
             } else {
-                menuItemId = containerManager.loadShortcuts().isEmpty() ? R.id.main_menu_containers : R.id.main_menu_shortcuts;
+                containerManager.loadShortcuts();
+                initialTab = R.id.main_menu_shortcuts;
             }
+        }
 
-            actionBar.setHomeAsUpIndicator(R.drawable.icon_action_bar_menu);
-            MenuItem initialItem = navigationView.getMenu().findItem(menuItemId);
-            if (initialItem == null) {
-                menuItemId = R.id.main_menu_containers;
-                initialItem = navigationView.getMenu().findItem(menuItemId);
-            }
-            onNavigationItemSelected(initialItem);
-            navigationView.setCheckedItem(menuItemId);
+        ComposeView shellView = findViewById(R.id.MainShellCompose);
+        mainShell = MainShellHost.attach(
+                shellView,
+                initialTab,
+                selectedProfileId,
+                editInputControls,
+                this::navigateToMainDestination
+        );
 
-            if (!requestAppPermissions()) {
-                ImageFsInstaller.installIfNeeded(this);
-            }
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
-                showAllFilesAccessDialog();
-            }
-
-            if (Build.VERSION.SDK_INT >= 33) {
-                if (ActivityCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 0);
-                }
+        if (!editInputControls) {
+            if (!ImageFsInstaller.installIfNeeded(this, () -> requestAppPermissions())) {
+                // Keep-alive doesn't depend on the notification permission: a foreground
+                // service runs without it (its notification is just hidden on Android 13+).
+                NotificationService.startLibrary(this);
             }
         }
     }
 
     private void showAllFilesAccessDialog() {
-        new AlertDialog.Builder(this)
-                .setTitle("All Files Access Required")
-                .setMessage("In order to grant access to additional storage devices such as USB storage device, the All Files Access permission must be granted. Press Okay to grant All Files Access in your Android Settings.")
-                .setPositiveButton("Okay", (dialog, which) -> {
+        ThemedAlertHost.confirm(
+                this,
+                "All Files Access Required",
+                "In order to grant access to additional storage devices such as USB storage device, the All Files Access permission must be granted. Press Okay to grant All Files Access in your Android Settings.",
+                "Okay",
+                () -> {
                     Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
                     intent.setData(Uri.parse("package:" + getPackageName()));
                     startActivity(intent);
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+                }
+        );
     }
 
     @Override
     public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == PERMISSION_WRITE_EXTERNAL_STORAGE_REQUEST_CODE) {
-            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                ImageFsInstaller.installIfNeeded(this);
-            }
-            else finish();
-        }
-    }
 
-    @Override
-    public void onBackPressed() {
-        FragmentManager fragmentManager = getSupportFragmentManager();
-        List<Fragment> fragments = fragmentManager.getFragments();
-        for (Fragment fragment : fragments) {
-            if (fragment instanceof ContainersFragment && fragment.isVisible()) {
+        if (requestCode == PERMISSION_POST_NOTIFICATIONS_REQUEST_CODE) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED)
+                NotificationService.startLibrary(this);
+        } else if (requestCode == PERMISSION_WRITE_EXTERNAL_STORAGE_REQUEST_CODE) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED)
+                requestAppPermissions();
+            else
                 finish();
-                return;
-            }
         }
-        if (!editInputControls)
-            show(new ContainersFragment(), true);
-        else
-            super.onBackPressed();
     }
 
-    private boolean requestAppPermissions() {
+    private void requestAppPermissions() {
         boolean hasWritePermission = ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
         boolean hasReadPermission = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
         boolean hasManageStoragePermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager();
-
-        if (hasWritePermission && hasReadPermission && hasManageStoragePermission) {
-            return false;
-        }
+        boolean hasPostNotificationPermission = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
 
         if (!hasWritePermission || !hasReadPermission) {
             String[] permissions = new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE, Manifest.permission.READ_EXTERNAL_STORAGE};
             ActivityCompat.requestPermissions(this, permissions, PERMISSION_WRITE_EXTERNAL_STORAGE_REQUEST_CODE);
+            return;
         }
 
-        return true;
+        if (!hasPostNotificationPermission) {
+            createNotificationChannel();
+            String[] permissions = new String[]{Manifest.permission.POST_NOTIFICATIONS};
+            ActivityCompat.requestPermissions(this, permissions, PERMISSION_POST_NOTIFICATIONS_REQUEST_CODE);
+        }
+
+        if (!hasManageStoragePermission) {
+            showAllFilesAccessDialog();
+        }
+
+        // Also reached after a first-run ImageFs install, where onCreate didn't start it.
+        NotificationService.startLibrary(this);
+    }
+
+    public boolean isOrientationLocked() {
+        return orientationLocked;
+    }
+
+    public boolean isVerticalModeEnabled() {
+        return ORIENTATION_MODE_VERTICAL.equals(orientationMode);
+    }
+
+    public boolean isHorizontalModeEnabled() {
+        return ORIENTATION_MODE_HORIZONTAL.equals(orientationMode);
+    }
+
+    public boolean toggleOrientationLock() {
+        orientationLocked = !orientationLocked;
+        sharedPreferences.edit().putBoolean("orientation_locked", orientationLocked).apply();
+        applyOrientationMode();
+        return orientationLocked;
+    }
+
+    public boolean toggleVerticalMode() {
+        orientationMode = isVerticalModeEnabled() ? ORIENTATION_MODE_AUTO : ORIENTATION_MODE_VERTICAL;
+        sharedPreferences.edit().putString("orientation_mode", orientationMode).apply();
+        applyOrientationMode();
+        return isVerticalModeEnabled();
+    }
+
+    public boolean toggleHorizontalMode() {
+        orientationMode = isHorizontalModeEnabled() ? ORIENTATION_MODE_AUTO : ORIENTATION_MODE_HORIZONTAL;
+        sharedPreferences.edit().putString("orientation_mode", orientationMode).apply();
+        applyOrientationMode();
+        return isHorizontalModeEnabled();
+    }
+
+    // Delegates to AppUtils so every other activity reachable from here (Components,
+    // Containers, ...) can apply the same persisted preference via
+    // AppUtils.applyOrientationMode(activity) instead of just inheriting manifest
+    // screenOrientation="sensor" and potentially landing on a different orientation.
+    private void applyOrientationMode() {
+        AppUtils.applyOrientationMode(this);
+        invalidateOptionsMenu();
+    }
+
+    // Single entry point for main destinations: bottom nav, landscape headers, Library's "Add"
+    // (File Manager), and the About entry. Closes any open detail screen, then lets the shell
+    // switch tabs (no-op if the tab is already selected — tabs persist, nothing to reload).
+    public void navigateToMainDestination(int menuItemId) {
+        if (menuItemId == R.id.main_menu_about) {
+            showAboutDialog();
+            return;
+        }
+        if (!MainShellController.isTab(menuItemId) || mainShell == null) return;
+        mainShell.closeAllDetails();
+        mainShell.select(menuItemId);
+    }
+
+    // Detail screens (drawn by MainShell above the tabs; system back pops them).
+    public void openGameDetail(String shortcutPath) {
+        openGameDetail(shortcutPath, null);
+    }
+
+    // preloaded: the Library's in-memory Shortcut for this game (lets the page skip a disk scan).
+    public void openGameDetail(String shortcutPath, com.winlator.cmod.container.Shortcut preloaded) {
+        if (mainShell != null) mainShell.pushDetail(new ShellDetail.GameDetail(shortcutPath, preloaded));
+    }
+
+    public void openContainersSettings() {
+        if (mainShell != null) mainShell.pushDetail(ShellDetail.Containers.INSTANCE);
+    }
+
+    public void openComponentManager() {
+        if (mainShell != null) mainShell.pushDetail(ShellDetail.ComponentManager.INSTANCE);
+    }
+
+    private void applyImmersiveMode() {
+        // Portrait: status bar (clock, battery, Wi-Fi) always visible, navigation bar hidden.
+        // Landscape: fully immersive.
+        com.winlator.cmod.ui.theme.WinZSystemBars.apply(getWindow(),
+                com.winlator.cmod.ui.theme.WinZSystemBars.isPortrait(getResources().getConfiguration()));
     }
 
     @Override
-    public boolean onOptionsItemSelected(MenuItem menuItem) {
-        if (menuItem.getItemId() == android.R.id.home) {
-            if (editInputControls) {
-                onBackPressed();
-                return true;
-            }
-
-            if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
-                drawerLayout.closeDrawer(GravityCompat.START);
-            } else {
-                drawerLayout.openDrawer(GravityCompat.START);
-            }
-            return true;
-        } else {
-            return super.onOptionsItemSelected(menuItem);
-        }
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) applyImmersiveMode();
     }
 
-    public void toggleDrawer() {
-        if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
-            drawerLayout.closeDrawer(GravityCompat.START);
-        } else {
-            drawerLayout.openDrawer(GravityCompat.START);
-        }
-    }
-
-    @Override
-    public boolean onNavigationItemSelected(@NonNull MenuItem item) {
-        FragmentManager fragmentManager = getSupportFragmentManager();
-        if (fragmentManager.getBackStackEntryCount() > 0) {
-            fragmentManager.popBackStack(null, FragmentManager.POP_BACK_STACK_INCLUSIVE);
-        }
-
-        switch (item.getItemId()) {
-            case R.id.main_menu_shortcuts:
-                show(new ShortcutsFragment(), false);
-                break;
-            case R.id.main_menu_containers:
-                show(new ContainersFragment(), false);
-                break;
-            case R.id.main_menu_input_controls:
-                show(new InputControlsFragment(selectedProfileId), false);
-                break;
-            case R.id.main_menu_adrenotools_gpu_drivers:
-                show(new AdrenotoolsFragment(), false);
-                break;
-            case R.id.main_menu_settings:
-                show(new SettingsFragment(), false);
-                break;
-            case R.id.main_menu_about:
-                showAboutDialog();
-                break;
-            case R.id.main_menu_file_manager:
-                show(new FileManagerFragment(), false);
-                break;
-        }
-        return true;
-    }
-
-    private void show(Fragment fragment, boolean reverse) {
-        FragmentManager fragmentManager = getSupportFragmentManager();
-        if (reverse) {
-            fragmentManager.beginTransaction()
-                    .setCustomAnimations(R.anim.slide_in_down, R.anim.slide_out_up)
-                    .replace(R.id.FLFragmentContainer, fragment)
-                    .commit();
-        } else {
-            fragmentManager.beginTransaction()
-                    .setCustomAnimations(R.anim.slide_in_up, R.anim.slide_out_down)
-                    .replace(R.id.FLFragmentContainer, fragment)
-                    .commit();
-        }
-
-        drawerLayout.closeDrawer(GravityCompat.START);
-    }
-
-    private void showAboutDialog() {
-        ContentDialog dialog = new ContentDialog(this, R.layout.about_dialog);
-        dialog.findViewById(R.id.LLBottomBar).setVisibility(View.GONE);
-
-        if (isDarkMode) {
-            dialog.getWindow().setBackgroundDrawableResource(R.drawable.content_dialog_background_dark);
-        } else {
-            dialog.getWindow().setBackgroundDrawableResource(R.drawable.content_dialog_background);
-        }
-
-        try {
-            final PackageInfo pInfo = getPackageManager().getPackageInfo(getPackageName(), 0);
-
-            TextView tvWebpage = dialog.findViewById(R.id.TVWebpage);
-            tvWebpage.setText(Html.fromHtml("<a href=\"https://www.winlator.org\">winlator.org</a>", Html.FROM_HTML_MODE_LEGACY));
-            tvWebpage.setMovementMethod(LinkMovementMethod.getInstance());
-
-            ((TextView) dialog.findViewById(R.id.TVAppVersion)).setText(getString(R.string.version) + " " + pInfo.versionName);
-
-            String creditsAndThirdPartyAppsHTML = String.join("<br />",
-                    "Winlator Bionic Ludashi by StevenMXZ,thanks to PissBlaster649/Pypetto-Crypto (<a href=\"https://github.com/StevenMXZ/Winlator-Ludashi\">Fork</a>, <a href=\"https://github.com/Pipetto-crypto/winlator\">Fork</a>)",
-                    "Big Picture Mode Music by",
-                    "Dale Melvin Blevens III (Fumer)",
-                    "---",
-                    "Termux Package(<a href=\"https://github.com/termux/termux-packages\">github.com/termux/termux-package</a>)",
-                    "Wine (<a href=\"https://www.winehq.org\">winehq.org</a>)",
-                    "Box64 (<a href=\"https://github.com/ptitSeb/box64\">github.com/ptitSeb/box64</a>)",
-                    "Mesa (Turnip/Zink/Wrapper) (<a href=\"https://github.com/xMeM/mesa/tree/wrapper\">github.com/xMeM/mesa</a>)",
-                    "DXVK (<a href=\"https://github.com/doitsujin/dxvk\">github.com/doitsujin/dxvk</a>)",
-                    "VKD3D (<a href=\"https://gitlab.winehq.org/wine/vkd3d\">gitlab.winehq.org/wine/vkd3d</a>)",
-                    "D8VK (<a href=\"https://github.com/AlpyneDreams/d8vk\">github.com/AlpyneDreams/d8vk</a>)",
-                    "CNC DDraw (<a href=\"https://github.com/FunkyFr3sh/cnc-ddraw\">github.com/FunkyFr3sh/cnc-ddraw</a>)",
-                    "dxwrapper (<a href=\"https://github.com/elishacloud/dxwrapper\">github.com/elishacloud/dxwrapper</a>)",
-                    "FEX-Emu (<a href=\"https://github.com/FEX-Emu/FEX\">github.com/FEX-Emu/FEX</a>)",
-                    "libadrenotools (<a href=\"https://github.com/bylaws/libadrenotools\">github.com/bylaws/libadrenotools</a>)"
-            );
-
-            TextView tvCreditsAndThirdPartyApps = dialog.findViewById(R.id.TVCreditsAndThirdPartyApps);
-            tvCreditsAndThirdPartyApps.setText(Html.fromHtml(creditsAndThirdPartyAppsHTML, Html.FROM_HTML_MODE_LEGACY));
-            tvCreditsAndThirdPartyApps.setMovementMethod(LinkMovementMethod.getInstance());
-
-            String glibcExpVersionForkHTML = String.join("<br />",
-                    "longjunyu2's <a href=\"https://github.com/longjunyu2/winlator/tree/use-glibc-instead-of-proot\">(GLIBC Fork)</a>");
-            TextView tvGlibcExpVersionFork = dialog.findViewById(R.id.TVGlibcExpVersionFork);
-            tvGlibcExpVersionFork.setText(Html.fromHtml(glibcExpVersionForkHTML, Html.FROM_HTML_MODE_LEGACY));
-            tvGlibcExpVersionFork.setMovementMethod(LinkMovementMethod.getInstance());
-        } catch (PackageManager.NameNotFoundException e) {
-            e.printStackTrace();
-        }
-
-        dialog.show();
-    }
-
-    private void setNavigationViewItemTextColor(NavigationView navigationView, int color) {
-        for (int i = 0; i < navigationView.getMenu().size(); i++) {
-            MenuItem menuItem = navigationView.getMenu().getItem(i);
-            setMenuItemTextColor(menuItem, color);
-
-            if (menuItem.hasSubMenu()) {
-                for (int j = 0; j < menuItem.getSubMenu().size(); j++) {
-                    MenuItem subMenuItem = menuItem.getSubMenu().getItem(j);
-                    setMenuItemTextColor(subMenuItem, color);
-                }
-            }
-        }
-    }
-
-    private void setMenuItemTextColor(MenuItem menuItem, int color) {
-        SpannableString spanString = new SpannableString(menuItem.getTitle());
-        spanString.setSpan(new ForegroundColorSpan(color), 0, spanString.length(), 0);
-        menuItem.setTitle(spanString);
+    public void showAboutDialog() {
+        com.winlator.cmod.ui.AboutDialogHost.show(this);
     }
 
     @Override

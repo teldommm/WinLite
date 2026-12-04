@@ -21,6 +21,7 @@ public class ContentProfile {
         CONTENT_TYPE_WINE("Wine"),
         CONTENT_TYPE_PROTON("Proton"),
         CONTENT_TYPE_DXVK("DXVK"),
+        CONTENT_TYPE_D7VK("D7VK"),
         CONTENT_TYPE_VKD3D("VKD3D"),
         CONTENT_TYPE_BOX64("Box64"),
         CONTENT_TYPE_WOWBOX64("WOWBox64"),
@@ -60,4 +61,8 @@ public class ContentProfile {
     public String wineBinPath;
     public String winePrefixPack;
     public String remoteUrl;
+    /** Optional SHA-256 (hex) of the remote archive, from the catalog; verified after download when present. */
+    public String remoteSha256;
+    /** Catalog only: the catalog's author marked this version as the recommended one ("recommended": true). */
+    public boolean remoteRecommended;
 }
