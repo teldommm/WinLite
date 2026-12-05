@@ -59,6 +59,10 @@ class WfgPanelState(
     flowScale: Int,
     savedTargetFps: Int
 ) {
+    companion object {
+        const val DEFAULT_TARGET_FPS = 120
+    }
+
     var enabled by mutableStateOf(enabled)
     var targetMode by mutableStateOf(initialTargetRate != 0)
     var multiplier by mutableStateOf(multiplier.coerceIn(2, 4))
@@ -119,7 +123,7 @@ private val RESHADE_EFFECTS = listOf(
 
 private const val FPS_STEP = 5
 private const val FPS_SLIDER_MAX = 120
-private const val FPS_CUSTOM_DEFAULT = 144
+private const val FPS_CUSTOM_DEFAULT = 120
 private const val FPS_CUSTOM_MAX = 1000
 
 @Composable
@@ -443,7 +447,7 @@ private fun FpsLimiterCard(
             OutlinedTextField(
                 value = customText,
                 // Only edit the text here. Applying per keystroke would briefly cap the game at
-                // 1 FPS, then 14, ... while typing "144", and save to disk each time.
+                // 1 FPS, then 12, ... while typing "120", and save to disk each time.
                 onValueChange = { text -> customText = text.filter(Char::isDigit).take(4) },
                 singleLine = true,
                 label = { Text(uiStr(R.string.ui_max_fps)) },

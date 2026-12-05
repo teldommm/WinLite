@@ -1454,12 +1454,13 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 : (container != null && container.isPerfHintEnabled()));
         String targetRate = readWfgTargetRate();
         String flowScale = readWfgFlowScale();
+        String customTargetFps = readGraphicsExtra("wfgCustomTargetFps");
         final WfgPanelState wfg = new WfgPanelState(
                 "1".equals(readGraphicsExtra("wfgEnabled")),
                 "-1".equals(targetRate) ? -1 : parsePositiveOrZero(targetRate),
                 parsePositiveOrZero(readGraphicsExtra("wfgMultiplier")),
                 parsePositiveOrZero(flowScale),
-                parsePositiveOrZero(readGraphicsExtra("wfgCustomTargetFps")));
+                customTargetFps.isEmpty() ? WfgPanelState.DEFAULT_TARGET_FPS : parsePositiveOrZero(customTargetFps));
         wfgSettings = wfg;
         vkRenderer.setOnWfgRejected(() -> {
             wfg.setEnabled(false);
@@ -2173,7 +2174,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         if (!"1".equals(mode)) return "0";
         if ("0".equals(fps.trim())) return "-1";
         int target = parsePositiveOrZero(fps);
-        return String.valueOf(target > 0 ? target : 60);
+        return String.valueOf(target > 0 ? target : WfgPanelState.DEFAULT_TARGET_FPS);
     }
 
     private String readWfgFlowScale() {
