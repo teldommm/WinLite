@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -67,7 +68,7 @@ internal object SidebarDimens {
     val TitleGap = 14.dp         // gap under the panel title
     val CardPaddingH = 14.dp
     val CardPaddingV = 12.dp
-    val StandaloneRowHeight = 52.dp // action rows and standalone toggle rows
+    val StandaloneRowHeight = 52.dp // action rows, standalone toggles, and dropdown cards
     val InlineRowHeight = 48.dp     // toggle rows inside a PanelCard
     val FieldHeight = 44.dp
 }
@@ -333,46 +334,88 @@ internal fun SidebarDropdownField(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    val shape = sidebarFieldShape()
     Column(modifier = modifier.fillMaxWidth()) {
         if (caption != null) {
             SidebarCaption(caption)
             Spacer(Modifier.height(6.dp))
         }
-        Box(Modifier.fillMaxWidth()) {
-            val shape = sidebarFieldShape()
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(SidebarDimens.FieldHeight)
-                    .clip(shape)
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(BorderStroke(1.dp, hairlineColor()), shape)
-                    .clickable { expanded = true }
-                    .padding(start = 12.dp, end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+        SidebarDropdown(
+            options = options,
+            selectedIndex = selectedIndex,
+            onSelect = onSelect,
+            anchorModifier = Modifier
+                .height(SidebarDimens.FieldHeight)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surface)
+                .border(BorderStroke(1.dp, hairlineColor()), shape),
+            anchorPadding = PaddingValues(start = 12.dp, end = 8.dp)
+        )
+    }
+}
+
+@Composable
+internal fun SidebarDropdownCard(
+    caption: String,
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit
+) {
+    SidebarDropdown(
+        options = options,
+        selectedIndex = selectedIndex,
+        onSelect = onSelect,
+        anchorModifier = Modifier
+            .heightIn(min = SidebarDimens.StandaloneRowHeight)
+            .sidebarCardSurface(),
+        anchorPadding = PaddingValues(
+            start = SidebarDimens.CardPaddingH, end = 8.dp, top = 4.dp, bottom = 4.dp
+        ),
+        anchorCaption = caption
+    )
+}
+
+@Composable
+private fun SidebarDropdown(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    anchorModifier: Modifier,
+    anchorPadding: PaddingValues,
+    anchorCaption: String? = null
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(anchorModifier)
+                .clickable { expanded = true }
+                .padding(anchorPadding),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                if (anchorCaption != null) SidebarCaption(anchorCaption)
                 Text(
                     text = options.getOrElse(selectedIndex) { options.firstOrNull().orEmpty() },
-                    modifier = Modifier.weight(1f),
                     style = SidebarText.row(),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Icon(
-                    imageVector = TablerIcons.ChevronDown,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
             }
-            SidebarMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                options.forEachIndexed { index, label ->
-                    SidebarChoiceItem(label = label, selected = index == selectedIndex) {
-                        expanded = false
-                        onSelect(index)
-                    }
+            Icon(
+                imageVector = TablerIcons.ChevronDown,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        SidebarMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEachIndexed { index, label ->
+                SidebarChoiceItem(label = label, selected = index == selectedIndex) {
+                    expanded = false
+                    onSelect(index)
                 }
             }
         }

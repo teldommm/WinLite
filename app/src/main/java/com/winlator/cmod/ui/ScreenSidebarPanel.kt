@@ -50,14 +50,14 @@ private fun ScreenSidebarPanel(state: ScreenSidebarState, callbacks: ScreenPanel
             .padding(vertical = 4.dp)
     ) {
         SidebarPanelTitle(uiStr(R.string.ui_display_and_effects))
-        SidebarActionRow(label = uiStr(R.string.ui_picture_in_picture), onClick = callbacks::onPipMode)
-        SidebarGap()
-        SidebarDropdownField(
+        SidebarDropdownCard(
             caption = uiStr(R.string.ui_display_mode),
             options = displayModeLabels(),
             selectedIndex = state.displayMode,
             onSelect = callbacks::onDisplayModeChanged
         )
+        SidebarGap()
+        SidebarActionRow(label = uiStr(R.string.ui_picture_in_picture), onClick = callbacks::onPipMode)
         SidebarGap()
         SidebarActionRow(label = uiStr(R.string.ui_magnifier), onClick = callbacks::onMagnifier)
     }
