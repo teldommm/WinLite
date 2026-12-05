@@ -9,6 +9,7 @@ void vkr_wfg_destroy(VkrWfg* engine);
 void vkr_wfg_configure(VkrWfg* engine, uint32_t multiplier, uint32_t targetRate,
                         uint32_t quality, float refreshRate);
 bool vkr_wfg_prepare(VkrWfg* engine, uint32_t width, uint32_t height, VkFormat format);
+void vkr_wfg_reset_pacing(VkrWfg* engine);
 uint32_t vkr_wfg_plan(VkrWfg* engine, uint32_t capacity, uint64_t sourceFrames,
                         float refreshRate);
 bool vkr_wfg_needs_history(const VkrWfg* engine);

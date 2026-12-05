@@ -57,7 +57,7 @@ public:
         if (zoom != newZoom) magnifierPan.Reset();
         zoom = newZoom;
         if (context) {
-            context->setPerfFrameRates(limit, rate);
+            context->setFrameRates(limit, rate);
             context->setCursorVisible(visible);
             // Keep all zoom inside the existing Vulkan scene; no surface resize
             // or virtual RandR mode switch is needed.

@@ -230,7 +230,7 @@ public:
 
     bool verboseLog = true;
     void setPerfHintEnabled(bool enabled) { perfHint.setEnabled(enabled); }
-    void setPerfFrameRates(int limit, float refresh);
+    void setFrameRates(int limit, float refresh);
     void setVerboseLog(bool v) { verboseLog = v; }
 
     PFN_vkGetInstanceProcAddr gipa = nullptr;
@@ -421,6 +421,7 @@ public:
     bool frameGenSwapchainStorageRejected = false;
     bool frameGenPrepared = false;
     bool frameGenRequested = false;
+    int producerFpsLimit = 0;
     uint32_t frameGenMultiplier = 2;
     uint32_t frameGenTargetRate = 0;
     float frameGenFlowScale = 0.70f;

@@ -52,6 +52,9 @@ bool vkr_wfg_prepare(VkrWfg* engine, uint32_t width, uint32_t height, VkFormat f
     }
     return engine->prepared;
 }
+void vkr_wfg_reset_pacing(VkrWfg* engine) {
+    if (engine) engine->pacer.Reset();
+}
 uint32_t vkr_wfg_plan(VkrWfg* engine, uint32_t capacity, uint64_t sourceFrames,
                         float refreshRate) {
     if (!engine || !engine->prepared) return 0;

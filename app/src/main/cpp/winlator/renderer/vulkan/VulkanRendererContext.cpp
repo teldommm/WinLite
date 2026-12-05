@@ -803,10 +803,16 @@ void VulkanRendererContext::setPostFXMode(int mode) {
     }
 }
 
-void VulkanRendererContext::setPerfFrameRates(int limit, float refresh) {
+void VulkanRendererContext::setFrameRates(int limit, float refresh) {
     const int64_t displayPeriod = refresh >= 1.f ? static_cast<int64_t>(1e9 / refresh) : 1000000000LL / 60;
     const int64_t limitPeriod = limit > 0 ? 1000000000LL / limit : 0;
     perfTargetNs = std::max(displayPeriod, limitPeriod);
+
+    if (producerFpsLimit != limit) {
+        producerFpsLimit = limit;
+        // The producer now uses a different cadence. Relearn timing without dropping image history.
+        vkr_wfg_reset_pacing(wfg);
+    }
 }
 
 void VulkanRendererContext::setSharpness(float s) {
