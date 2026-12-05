@@ -37,7 +37,7 @@ bool vkr_dis_bind_dispatch(PFN_vkGetInstanceProcAddr gipa, VkInstance instance);
 VkrDis* vkr_dis_create(VkDevice device, VkPhysicalDevice physical_device);
 void vkr_dis_destroy(VkrDis* dis);
 
-void vkr_dis_configure(VkrDis* dis, uint32_t flow_min_side);
+void vkr_dis_configure(VkrDis* dis, uint32_t flow_min_side, bool fast_interp);
 
 void vkr_dis_set_direct_output(VkrDis* dis, bool direct);
 

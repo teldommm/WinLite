@@ -1,8 +1,11 @@
 #pragma once
 #include <cstdint>
 
-// UI percentages are preset IDs, not a percentage of the full-resolution image.
-// Preserve upstream Fast (180) and Balanced (252), with one preset on each side.
+constexpr uint32_t WFG_PERFORMANCE_PRESET = 50;
+
+// Map the stored preset IDs (50, 70, 100) to the shorter side of the optical flow image.
 constexpr uint32_t wfgFlowSide(uint32_t quality) {
-    return quality <= 45 ? 128 : quality <= 60 ? 180 : quality <= 85 ? 252 : 360;
+    if (quality == WFG_PERFORMANCE_PRESET) return 180;
+    if (quality == 100) return 250;
+    return 220;
 }

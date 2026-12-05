@@ -38,7 +38,7 @@ void vkr_wfg_configure(VkrWfg* engine, uint32_t multiplier, uint32_t targetRate,
     config.target_rate = targetRate;
     config.refresh_rate = refreshRate;
     engine->pacer.SetConfig(config);
-    vkr_dis_configure(engine->dis, wfgFlowSide(quality));
+    vkr_dis_configure(engine->dis, wfgFlowSide(quality), quality == WFG_PERFORMANCE_PRESET);
 }
 bool vkr_wfg_prepare(VkrWfg* engine, uint32_t width, uint32_t height, VkFormat format) {
     if (!engine) return false;

@@ -556,11 +556,9 @@
     <string name="ui_wfg_frame_generator">WFG Engine</string>
     <string name="ui_wfg_motion_quality">Motion Quality</string>
     <string name="ui_wfg_mode">Frame Generation Mode</string>
-    <string name="ui_wfg_automatic_display">Automatic (display)</string>
-    <string name="ui_wfg_fixed_multiplier">Fixed multiplier</string>
-    <string name="ui_wfg_adaptive_fps">Adaptive %1$d FPS</string>
-    <string name="ui_wfg_multiplier">Multiplier</string>
-    <string name="ui_wfg_ultra_performance">Ultra Performance</string>
+    <string name="ui_wfg_target">Target</string>
+    <string name="ui_wfg_target_fps">Target FPS</string>
+    <string name="ui_wfg_target_fps_hint">0 = Automatic (display)</string>
     <string name="ui_wfg_balanced">Balanced</string>
     <string name="ui_wfg_quality">Quality</string>
     <string name="ui_wfg_unavailable">WFG could not start on this Vulkan device or surface.</string>

@@ -154,6 +154,7 @@ struct VkrDis {
     bool layouts_primed;
     bool formats_audited;
     bool manual_flow_filter;
+    bool fast_interp;
     bool direct_output;
 
     DisImage color[DIS_SLOTS];
@@ -267,6 +268,7 @@ struct VkrDis {
     DisPass pass_propagate;
     DisPass pass_densify;
     DisPass pass_interp;
+    DisPass pass_interp_fast;
     DisPass pass_hist;
     DisPass pass_fb_poly;
     DisPass pass_fb_hsum;
@@ -809,18 +811,17 @@ static bool dis_create_pipelines(VkrDis* d) {
     d->pass_propagate.pipeline = dis_create_compute_pipeline(d, dis_propagate_comp, dis_propagate_comp_size);
     d->pass_densify.pipeline = dis_create_compute_pipeline(d, dis_densify_comp, dis_densify_comp_size);
     const VkBool32 manual_filter = d->manual_flow_filter ? 1u : 0u;
-    VkSpecializationMapEntry spec_entry;
-    memset(&spec_entry, 0, sizeof(spec_entry));
-    spec_entry.constantID = 0;
-    spec_entry.offset = 0;
-    spec_entry.size = sizeof(manual_filter);
-    VkSpecializationInfo spec;
-    memset(&spec, 0, sizeof(spec));
-    spec.mapEntryCount = 1;
-    spec.pMapEntries = &spec_entry;
-    spec.dataSize = sizeof(manual_filter);
-    spec.pData = &manual_filter;
+    const VkSpecializationMapEntry spec_entries[] = {
+        {0, 0, sizeof(VkBool32)},
+        {1, sizeof(VkBool32), sizeof(VkBool32)},
+    };
+    const VkBool32 interp_standard[] = {manual_filter, VK_FALSE};
+    const VkBool32 interp_fast[] = {manual_filter, VK_TRUE};
+    VkSpecializationInfo spec = {2, spec_entries, sizeof(interp_standard), interp_standard};
     d->pass_interp.pipeline = dis_create_compute_pipeline_with_layout(
+        d, dis_interpolate_comp, dis_interpolate_comp_size, d->pipeline_layout, &spec);
+    spec.pData = interp_fast;
+    d->pass_interp_fast.pipeline = dis_create_compute_pipeline_with_layout(
         d, dis_interpolate_comp, dis_interpolate_comp_size, d->pipeline_layout, &spec);
 
     d->pass_vr_prep.pipeline = dis_create_compute_pipeline_with_layout(d, dis_vr_prep_comp, dis_vr_prep_comp_size, d->vr_pipeline_layout, NULL);
@@ -840,7 +841,7 @@ static bool dis_create_pipelines(VkrDis* d) {
     d->pass_fill.pipeline = dis_create_compute_pipeline_with_layout(d, dis_fill_comp, dis_fill_comp_size, d->vr_pipeline_layout, NULL);
 
     if (!d->pass_gradient.pipeline || !d->pass_inverse.pipeline || !d->pass_propagate.pipeline ||
-        !d->pass_densify.pipeline || !d->pass_interp.pipeline ||
+        !d->pass_densify.pipeline || !d->pass_interp.pipeline || !d->pass_interp_fast.pipeline ||
         !d->pass_vr_prep.pipeline || !d->pass_vr_d1.pipeline || !d->pass_vr_d2.pipeline ||
         !d->pass_vr_w.pipeline || !d->pass_vr_coef.pipeline || !d->pass_vr_sor.pipeline ||
         !d->pass_vr_add.pipeline || !d->pass_hist.pipeline || !d->pass_side.pipeline ||
@@ -1749,6 +1750,7 @@ void vkr_dis_destroy(VkrDis* d) {
     if (d->pass_propagate.pipeline) wfg_vkd.DestroyPipeline(d->device, d->pass_propagate.pipeline, NULL);
     if (d->pass_densify.pipeline) wfg_vkd.DestroyPipeline(d->device, d->pass_densify.pipeline, NULL);
     if (d->pass_interp.pipeline) wfg_vkd.DestroyPipeline(d->device, d->pass_interp.pipeline, NULL);
+    if (d->pass_interp_fast.pipeline) wfg_vkd.DestroyPipeline(d->device, d->pass_interp_fast.pipeline, NULL);
     if (d->pass_vr_prep.pipeline) wfg_vkd.DestroyPipeline(d->device, d->pass_vr_prep.pipeline, NULL);
     if (d->pass_vr_d1.pipeline) wfg_vkd.DestroyPipeline(d->device, d->pass_vr_d1.pipeline, NULL);
     if (d->pass_vr_d2.pipeline) wfg_vkd.DestroyPipeline(d->device, d->pass_vr_d2.pipeline, NULL);
@@ -1772,12 +1774,13 @@ void vkr_dis_destroy(VkrDis* d) {
     free(d);
 }
 
-void vkr_dis_configure(VkrDis* d, uint32_t flow_min_side) {
+void vkr_dis_configure(VkrDis* d, uint32_t flow_min_side, bool fast_interp) {
     if (!d) return;
     uint32_t side = flow_min_side < DIS_FLOW_MIN_SIDE_FLOOR ? DIS_FLOW_MIN_SIDE_FLOOR
                   : (flow_min_side > DIS_FLOW_MIN_SIDE_CEIL ? DIS_FLOW_MIN_SIDE_CEIL
                                                             : flow_min_side);
     d->flow_min_side = side;
+    d->fast_interp = fast_interp;
 }
 
 void vkr_dis_set_direct_output(VkrDis* d, bool direct) {
@@ -2336,7 +2339,8 @@ static void dis_render_into(VkrDis* d, VkCommandBuffer cmd, float t, int layer,
                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                     VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
                     VK_ACCESS_SHADER_WRITE_BIT);
-    wfg_vkd.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, d->pass_interp.pipeline);
+    const VkPipeline interp = d->fast_interp ? d->pass_interp_fast.pipeline : d->pass_interp.pipeline;
+    wfg_vkd.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, interp);
     wfg_vkd.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, d->pipeline_layout, 0, 1,
                               &output_set, 0, NULL);
     wfg_vkd.CmdPushConstants(cmd, d->pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(ipc), &ipc);

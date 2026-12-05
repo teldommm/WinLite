@@ -46,14 +46,34 @@ data class GraphicsPanelState(
     val wfg: WfgPanelState
 )
 
-private val WFG_RATES = listOf(-1, 0, 60, 90, 120, 144, 165)
-private val WFG_QUALITIES = listOf(40, 50, 70, 100)
+private val WFG_MULTIPLIER_LABELS = listOf("2×", "3×", "4×")
+// Stored preset IDs. The renderer maps them to optical flow sizes in wfg_quality.h.
+private const val WFG_DEFAULT_QUALITY = 70
+private val WFG_QUALITIES = listOf(50, WFG_DEFAULT_QUALITY, 100)
+private const val WFG_TARGET_MAX = 165
 
-class WfgPanelState(enabled: Boolean, targetRate: Int, multiplier: Int, flowScale: Int) {
+class WfgPanelState(
+    enabled: Boolean,
+    initialTargetRate: Int,
+    multiplier: Int,
+    flowScale: Int,
+    savedTargetFps: Int
+) {
     var enabled by mutableStateOf(enabled)
-    var targetRate by mutableStateOf(WFG_RATES.minBy { kotlin.math.abs(it - targetRate.coerceIn(-1, 1000)) })
+    var targetMode by mutableStateOf(initialTargetRate != 0)
     var multiplier by mutableStateOf(multiplier.coerceIn(2, 4))
-    var flowScale by mutableStateOf(WFG_QUALITIES.minBy { kotlin.math.abs(it - flowScale.coerceIn(25, 100)) })
+    var flowScale by mutableStateOf(flowScale.takeIf { it in WFG_QUALITIES } ?: WFG_DEFAULT_QUALITY)
+    var targetFps by mutableStateOf(
+        (if (targetMode) initialTargetRate else savedTargetFps).coerceIn(0, WFG_TARGET_MAX)
+    )
+
+    // Keep the stored and native values: 0 selects a multiplier, -1 follows the display.
+    val targetRate: Int
+        get() = when {
+            !targetMode -> 0
+            targetFps == 0 -> -1
+            else -> targetFps
+        }
 }
 
 interface GraphicsPanelCallbacks {
@@ -66,7 +86,7 @@ interface GraphicsPanelCallbacks {
     fun onReshadeEffectChanged(index: Int)
     fun onReshadeStrengthChanged(percent: Int)
     fun onGpuTurboChanged(enabled: Boolean)
-    fun onWfgChanged()
+    fun onWfgChanged(qualitySelected: Boolean)
 }
 
 object GraphicsSidebarPanelHost {
@@ -257,7 +277,24 @@ private fun GraphicsSidebarPanel(
 }
 
 @Composable
-private fun WfgCard(state: WfgPanelState, onChanged: () -> Unit) {
+private fun WfgCard(state: WfgPanelState, onChanged: (qualitySelected: Boolean) -> Unit) {
+    val focusManager = LocalFocusManager.current
+    val targetIndex = WFG_MULTIPLIER_LABELS.size
+    var targetText by remember(state) { mutableStateOf(state.targetFps.toString()) }
+
+    fun commitTarget(): Boolean {
+        val fps = targetText.toIntOrNull()?.coerceIn(0, WFG_TARGET_MAX) ?: state.targetFps
+        targetText = fps.toString()
+        if (fps == state.targetFps) return false
+        state.targetFps = fps
+        return true
+    }
+
+    fun pushSettings(qualitySelected: Boolean = false) {
+        commitTarget()
+        onChanged(qualitySelected)
+    }
+
     SidebarCard {
         SidebarSectionTitle(uiStr(R.string.ui_frame_generation))
         Spacer(Modifier.height(10.dp))
@@ -266,7 +303,8 @@ private fun WfgCard(state: WfgPanelState, onChanged: () -> Unit) {
             checked = state.enabled,
             onCheckedChange = {
                 state.enabled = it
-                onChanged()
+                pushSettings()
+                if (!it) focusManager.clearFocus()
             }
         )
         RevealSection(visible = state.enabled) {
@@ -274,7 +312,6 @@ private fun WfgCard(state: WfgPanelState, onChanged: () -> Unit) {
             SidebarDropdownField(
                 caption = uiStr(R.string.ui_wfg_motion_quality),
                 options = listOf(
-                    uiStr(R.string.ui_wfg_ultra_performance),
                     uiStr(R.string.performance),
                     uiStr(R.string.ui_wfg_balanced),
                     uiStr(R.string.ui_wfg_quality)
@@ -282,39 +319,62 @@ private fun WfgCard(state: WfgPanelState, onChanged: () -> Unit) {
                 selectedIndex = WFG_QUALITIES.indexOf(state.flowScale),
                 onSelect = {
                     state.flowScale = WFG_QUALITIES[it]
-                    onChanged()
+                    pushSettings(qualitySelected = true)
                 }
             )
             Spacer(Modifier.height(12.dp))
             SidebarDropdownField(
                 caption = uiStr(R.string.ui_wfg_mode),
-                options = WFG_RATES.map { rate ->
-                    when (rate) {
-                        -1 -> uiStr(R.string.ui_wfg_automatic_display)
-                        0 -> uiStr(R.string.ui_wfg_fixed_multiplier)
-                        else -> uiStr(R.string.ui_wfg_adaptive_fps, rate)
-                    }
-                },
-                selectedIndex = WFG_RATES.indexOf(state.targetRate),
+                options = WFG_MULTIPLIER_LABELS + uiStr(R.string.ui_wfg_target),
+                selectedIndex = if (state.targetMode) targetIndex else state.multiplier - 2,
                 onSelect = {
-                    state.targetRate = WFG_RATES[it]
-                    onChanged()
+                    state.targetMode = it == targetIndex
+                    if (!state.targetMode) state.multiplier = it + 2
+                    pushSettings()
+                    if (!state.targetMode) focusManager.clearFocus()
                 }
             )
-            RevealSection(visible = state.targetRate == 0) {
+            RevealSection(visible = state.targetMode) {
                 Spacer(Modifier.height(10.dp))
-                SidebarDropdownField(
-                    caption = uiStr(R.string.ui_wfg_multiplier),
-                    options = listOf("2×", "3×", "4×"),
-                    selectedIndex = state.multiplier - 2,
-                    onSelect = {
-                        state.multiplier = it + 2
-                        onChanged()
-                    }
+                WfgTargetField(
+                    text = targetText,
+                    onTextChange = { targetText = it },
+                    onCommit = { if (commitTarget()) onChanged(false) }
                 )
             }
         }
     }
+}
+
+@Composable
+private fun WfgTargetField(text: String, onTextChange: (String) -> Unit, onCommit: () -> Unit) {
+    val focusManager = LocalFocusManager.current
+    var focused by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose { if (focused) SidebarTextInputFocus.active = false }
+    }
+
+    OutlinedTextField(
+        value = text,
+        onValueChange = { onTextChange(it.filter(Char::isDigit).take(4)) },
+        singleLine = true,
+        label = { Text(uiStr(R.string.ui_wfg_target_fps)) },
+        suffix = { Text("FPS") },
+        supportingText = { Text(uiStr(R.string.ui_wfg_target_fps_hint)) },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = {
+            onCommit()
+            focusManager.clearFocus()
+        }),
+        modifier = Modifier.fillMaxWidth().onFocusChanged { focus ->
+            if (focus.isFocused != focused) {
+                focused = focus.isFocused
+                SidebarTextInputFocus.active = focused
+                if (!focused) onCommit()
+            }
+        }
+    )
 }
 
 @Composable

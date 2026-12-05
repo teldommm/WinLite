@@ -1458,11 +1458,12 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 "1".equals(readGraphicsExtra("wfgEnabled")),
                 "-1".equals(targetRate) ? -1 : parsePositiveOrZero(targetRate),
                 parsePositiveOrZero(readGraphicsExtra("wfgMultiplier")),
-                parsePositiveOrZero(flowScale));
+                parsePositiveOrZero(flowScale),
+                parsePositiveOrZero(readGraphicsExtra("wfgCustomTargetFps")));
         wfgSettings = wfg;
         vkRenderer.setOnWfgRejected(() -> {
             wfg.setEnabled(false);
-            saveWfgSettings(wfg);
+            saveWfgSettings(wfg, false);
             Toast.makeText(this, R.string.ui_wfg_unavailable, Toast.LENGTH_SHORT).show();
         });
         vkRenderer.setWfgSettings(wfg.getEnabled(), wfg.getMultiplier(), wfg.getTargetRate(), wfg.getFlowScale());
@@ -1824,8 +1825,12 @@ public class XServerDisplayActivity extends AppCompatActivity {
         if (taskManagerSidebar != null) taskManagerSidebar.stop();
         // The combined Pause / Exit cell always reopens on Pause.
         if (sidebarRailState != null) sidebarRailState.setExitMode(false);
-        // Drop focus from a sidebar text field so it applies its value, the IME goes away and
-        // key events return to the X server.
+        clearSidebarTextInputFocus();
+        restoreGamePointerCapture();
+    }
+
+    // Apply the edited value and dismiss the IME before leaving the panel.
+    private void clearSidebarTextInputFocus() {
         if (com.winlator.cmod.ui.SidebarTextInputFocus.active) {
             View focus = getCurrentFocus();
             if (focus != null) {
@@ -1836,7 +1841,6 @@ public class XServerDisplayActivity extends AppCompatActivity {
             }
             com.winlator.cmod.ui.SidebarTextInputFocus.active = false;
         }
-        restoreGamePointerCapture();
     }
 
     private boolean isSidebarTextInputActive() {
@@ -1850,6 +1854,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
     // only the rail tap started it, so re-opening the drawer on Task Manager showed a
     // frozen list (onDrawerClosed had stopped the poll and nothing restarted it).
     private void openSidebarPanel(int subId) {
+        if (subId != activeSidebarPanelId) clearSidebarTextInputFocus();
         if (taskManagerSidebar != null) {
             if (subId == R.id.LLSubTaskManager) taskManagerSidebar.start();
             else taskManagerSidebar.stop();
@@ -2135,10 +2140,10 @@ public class XServerDisplayActivity extends AppCompatActivity {
             }
 
             @Override
-            public void onWfgChanged() {
+            public void onWfgChanged(boolean qualitySelected) {
                 if (vkRenderer != null)
                     vkRenderer.setWfgSettings(wfg.getEnabled(), wfg.getMultiplier(), wfg.getTargetRate(), wfg.getFlowScale());
-                saveWfgSettings(wfg);
+                saveWfgSettings(wfg, qualitySelected);
             }
 
             @Override
@@ -2166,7 +2171,9 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
     private String legacyWfgTargetRate(String mode, String fps) {
         if (!"1".equals(mode)) return "0";
-        return String.valueOf(Math.max(60, parsePositiveOrZero(fps)));
+        if ("0".equals(fps.trim())) return "-1";
+        int target = parsePositiveOrZero(fps);
+        return String.valueOf(target > 0 ? target : 60);
     }
 
     private String readWfgFlowScale() {
@@ -2179,22 +2186,25 @@ public class XServerDisplayActivity extends AppCompatActivity {
         return "0".equals(readGraphicsExtra("wfgQuality")) ? "50" : "70";
     }
 
-    private void saveWfgSettings(WfgPanelState wfg) {
+    private void saveWfgSettings(WfgPanelState wfg, boolean qualitySelected) {
         String enabled = wfg.getEnabled() ? "1" : "0";
         String multiplier = String.valueOf(wfg.getMultiplier());
         String target = String.valueOf(wfg.getTargetRate());
-        String flowScale = String.valueOf(wfg.getFlowScale());
+        String customTarget = String.valueOf(wfg.getTargetFps());
+        // Store a quality preset only when the user chooses one.
         if (shortcut != null) {
             shortcut.putExtra("wfgEnabled", enabled);
             shortcut.putExtra("wfgMultiplier", multiplier);
             shortcut.putExtra("wfgTargetRate", target);
-            shortcut.putExtra("wfgFlowScale", flowScale);
+            shortcut.putExtra("wfgCustomTargetFps", customTarget);
+            if (qualitySelected) shortcut.putExtra("wfgFlowScale", String.valueOf(wfg.getFlowScale()));
             shortcut.saveData();
         } else if (container != null) {
             container.putExtra("wfgEnabled", enabled);
             container.putExtra("wfgMultiplier", multiplier);
             container.putExtra("wfgTargetRate", target);
-            container.putExtra("wfgFlowScale", flowScale);
+            container.putExtra("wfgCustomTargetFps", customTarget);
+            if (qualitySelected) container.putExtra("wfgFlowScale", String.valueOf(wfg.getFlowScale()));
             container.saveData();
         }
     }

@@ -29,12 +29,8 @@ layout(push_constant) uniform PC {
 } pc;
 
 layout(constant_id = 0) const int manualFlowFilter = 0;
-
-// Fixed-point steps that move the flow lookup from the output pixel to the point of the
-// previous frame that actually lands on it. 0 samples the field at the output pixel.
-#ifndef DIS_SOURCE_STEPS
-#define DIS_SOURCE_STEPS 2
-#endif
+// Performance uses one source lookup refinement and bilinear color sampling.
+layout(constant_id = 1) const bool fastInterp = false;
 
 // Keep a static overlay in place where the unwarped pair explains the pixel better than
 // the warped one. 0 turns it off.
@@ -46,11 +42,6 @@ layout(constant_id = 0) const int manualFlowFilter = 0;
 // instead of the nearer one in time.
 #ifndef DIS_OCCL_SIDED
 #define DIS_OCCL_SIDED 1
-#endif
-
-// Catmull-Rom (5 bilinear taps) for the warped fetches instead of one bilinear tap.
-#ifndef DIS_WARP_CATMULL
-#define DIS_WARP_CATMULL 1
 #endif
 
 // Take the stabilised overlay confidence from dis_hist on top of the per-pixel test.
@@ -118,9 +109,8 @@ float maxChannel(vec3 v) {
 }
 
 vec3 warpSample(sampler2D tex, vec2 uv, vec2 texSize) {
-#if DIS_WARP_CATMULL == 0
-    return textureLod(tex, clamp(uv, vec2(0.0), vec2(1.0)), 0.0).xyz;
-#else
+    if (fastInterp) return textureLod(tex, clamp(uv, vec2(0.0), vec2(1.0)), 0.0).xyz;
+
     vec2 samplePos = uv * texSize;
     vec2 texPos1 = floor(samplePos - 0.5) + 0.5;
     vec2 fr = samplePos - texPos1;
@@ -142,7 +132,6 @@ vec3 warpSample(sampler2D tex, vec2 uv, vec2 texSize) {
     r += textureLod(tex, vec2(p12.x, p3.y),  0.0).xyz * (w12.x * w3.y);
     r /= w12.x + w12.y * (1.0 - w12.x);
     return clamp(r, vec3(0.0), vec3(1.0));
-#endif
 }
 
 void main() {
@@ -181,13 +170,12 @@ void main() {
     // the previous frame. A couple of fixed-point steps find x wherever the field is
     // smooth enough to have one.
     vec2 fa = f;
-#if DIS_SOURCE_STEPS > 0
-    for (int i = 0; i < DIS_SOURCE_STEPS; i++) {
+    const int sourceSteps = fastInterp ? 1 : 2;
+    for (int i = 0; i < sourceSteps; i++) {
         vec2 fn = sampleFlow(clamp(uv - pc.t * fa, vec2(0.0), vec2(1.0)));
         if (any(isnan(fn)) || any(isinf(fn))) break;
         fa = fn;
     }
-#endif
     // The real pair where it sits: the splat guard, the early-out below and the static test at
     // the end all need it.
     vec3 s0 = textureLod(prevColor, uv, 0.0).xyz;
@@ -216,9 +204,7 @@ void main() {
         fa = mix(fa, fs, take);
     }
 #endif
-#if DIS_SOURCE_STEPS > 0 || DIS_SPLAT
     fa = mix(f, fa, edgeMix);
-#endif
 
 
     // Under a quarter of a pixel no warp can change an output pixel visibly, and where the
