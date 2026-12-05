@@ -98,8 +98,13 @@ void DisplayRuntime::RunLoop() {
             pendingPresents = timeout >= 0 || screen->HasWaitingPresents();
             // A bounded client turn may leave requests in userspace after the
             // socket was drained. Poll epoll without sleeping in that case.
-            for (const auto& [fd, client] : clients)
+            const auto now = std::chrono::steady_clock::now();
+            const int limit = screen->GetProducerFpsLimit();
+            for (const auto& [fd, client] : clients) {
                 if (client->HasPendingRequests()) { timeout = 0; break; }
+                const int shmTimeout = client->ShmReadTimeoutMs(now, limit);
+                if (shmTimeout >= 0 && (timeout < 0 || shmTimeout < timeout)) timeout = shmTimeout;
+            }
         }
         int count = epoll_wait(epoll_fd.Get(), events.data(), events.size(), timeout);
         if (count < 0) { if (errno == EINTR) continue; break; }
@@ -110,10 +115,13 @@ void DisplayRuntime::RunLoop() {
             try { screen->DispatchCompletions(); }
             catch (const std::exception& e) { diagnostics::Write(diagnostics::Severity::Warning, "X11 completion: {}", e.what()); }
         }
+        const auto now = std::chrono::steady_clock::now();
+        const int limit = screen->GetProducerFpsLimit();
         for (auto j = clients.begin(); j != clients.end();) {
             // The event loop owns the client map and these scheduling flags.
             // Only the DRI3 worker's completion bit is written across threads.
-            if (!j->second->HasPendingRequests() && !j->second->IsWaiting()) {
+            if (!j->second->HasPendingRequests() && !j->second->IsWaiting() &&
+                j->second->ShmReadTimeoutMs(now, limit) != 0) {
                 ++j;
                 continue;
             }

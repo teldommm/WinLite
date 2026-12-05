@@ -18,13 +18,13 @@ public:
 
     // A complete frame is valid through dispatch, until Consume().
     std::span<uint8_t> ReadSetup();
-    std::span<uint8_t> ReadCommand(bool bigRequests);
+    std::span<uint8_t> ReadCommand(bool bigRequests, bool allowSocketRead);
     void Consume();
     bool HasFollowingBytes() const { return tail > frameEnd; }
     int TakeDescriptor();
 
 private:
-    bool EnsureAvailable(size_t required);
+    bool EnsureAvailable(size_t required, bool allowSocketRead = true);
 
     const int socket;
     std::vector<uint8_t> incoming;

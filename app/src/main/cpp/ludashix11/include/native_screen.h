@@ -131,6 +131,7 @@ public:
     bool FenceTriggered(u32 id) const;
     void FenceSignaled();
     void SetOptions(bool fullscreen, bool cursor, int fps, float refresh);
+    int GetProducerFpsLimit() const { return producerLimit.load(std::memory_order_relaxed); }
     void SetMagnifierZoom(float zoom);
     u64 SetVisualOptions(NativeVisualOptions options);
     std::array<u64, 3> VisualState();
